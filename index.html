@@ -1937,7 +1937,7 @@ var XLSX={};function make_xlsx_lib(a){a.version="0.18.5",a.style_version="1.2.0"
 </script>
 <script>
 "use strict";
-window.APP_VERSION="v169";
+window.APP_VERSION="v170";
 "use strict";
 /* ================= 工具 ================= */
 /* 版本号：由 build.py 注入 window.APP_VERSION，显示在顶栏标题下方 */
@@ -2464,7 +2464,12 @@ function openCrudModal(btn){
       toast(n?`已保存并全库联动：${n} 处「${rec.name}」同步更名（含历次成绩行），纠错规则已自动登记`:"已保存（该姓名在其他记录中无关联条目）");
       return;
     }
-    await putRec(store,obj);closeModal();toast("已保存");render();
+    await putRec(store,obj);
+    /* v170：档案在读状态手动改动 → 弱提醒走异动台账（不阻断） */
+    if(store==="students"&&id&&String(rec.status||"").trim()!==String(obj.status||"").trim()&&String(obj.status||"").trim()!=="在读"){
+      toast("已保存。提示：状态变化建议通过「学生追踪→异动记录」产生，台账才完整");
+    }else{toast("已保存");}
+    closeModal();render();
   };
 }
 /* v111 改名全库联动：按「姓名精确相等 + 班级一致（或记录无班级）」匹配，避免误伤同名不同班的学生。
@@ -9700,7 +9705,8 @@ function transferForm(rec){
     </div>
     <div id="trStuCard">${selName?transferStuCard(selName):'<div class="notice">👆 请先在上方搜索并点选学生</div>'}</div>
     <div class="frow">
-      <div class="field" style="flex:1"><label>② 异动类型</label><select id="trType">${TRANSFER_TYPES.map(t=>`<option value="${t[0]}"${rec.type===t[0]?" selected":""}>${t[1]}</option>`).join("")}</select></div>
+      <div class="field" style="flex:1"><label>② 异动类型</label><select id="trType">${TRANSFER_TYPES.map(t=>`<option value="${t[0]}"${rec.type===t[0]?" selected":""}>${t[1]}</option>`).join("")}</select>
+<div class="muted" id="trStatusHint" style="font-size:12px;margin-top:4px"></div></div>
       <div class="field" style="flex:.8"><label>发生时间</label><div style="display:flex;gap:6px"><input type="date" id="trDate" style="flex:1" value="${escA(rec.date||new Date().toISOString().slice(0,10))}"><input type="time" id="trTime" style="flex:1" value="${escA(rec.time||aiNowHM())}"></div></div>
     </div>
     <div class="frow">
@@ -9932,13 +9938,14 @@ ACTIONS.transferLogExport=()=>{
   const list=(State.data.transfers||[]).slice().sort((a,b)=>
     String(b.date||"").localeCompare(String(a.date||""))||(String(b.time||"").localeCompare(String(a.time||"")))||((b._ut||0)-(a._ut||0)));
   if(!list.length)return toast("异动台账为空");
-  const head=["序号","姓名","类型","原班级","去向","发生时间","事由/备注"];
+  const head=["序号","姓名","类型","原班级","去向","变更后状态","发生时间","事由/备注"];
   const rows=list.map((t,i)=>[i+1,t.name||"",TRANSFER_LABEL[t.type]||t.type||"",
-    t.from!==undefined&&t.from!==""?t.from:(t.cls||""),t.to||"",trLogTime(t),t.reason||t.note||""]);
+    t.from!==undefined&&t.from!==""?t.from:(t.cls||""),t.to||"",
+    TRANSFER_STATUS_MAP[t.type]||"—",trLogTime(t),t.reason||t.note||""]);
   const tt="学生异动台账（截至 "+todayStr()+" "+aiNowHM()+" · 共 "+list.length+" 条）";
   const wb=XLSX.utils.book_new();
   const ws=XLSX.utils.aoa_to_sheet([[tt],[head],...rows]);
-  ws["!cols"]=[{wch:5},{wch:10},{wch:10},{wch:8},{wch:10},{wch:18},{wch:30}];
+  ws["!cols"]=[{wch:5},{wch:10},{wch:10},{wch:8},{wch:10},{wch:11},{wch:18},{wch:30}];
   ws["!rows"]=[{hpt:24},{hpt:20}];
   ws["!merges"]=[{s:{r:0,c:0},e:{r:0,c:head.length-1}}];
   ws["!margins"]={left:0.39,right:0.39,top:0.59,bottom:0.59,header:0.31,footer:0.31};
