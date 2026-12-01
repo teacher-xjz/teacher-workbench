@@ -1937,7 +1937,7 @@ var XLSX={};function make_xlsx_lib(a){a.version="0.18.5",a.style_version="1.2.0"
 </script>
 <script>
 "use strict";
-window.APP_VERSION="v168";
+window.APP_VERSION="v169";
 "use strict";
 /* ================= 工具 ================= */
 /* 版本号：由 build.py 注入 window.APP_VERSION，显示在顶栏标题下方 */
@@ -2453,6 +2453,10 @@ function openCrudModal(btn){
     if(store==="students"){const t=[...document.querySelectorAll(".stuTagEdit:checked")].map(x=>x.value);obj.tags=t.join(",");}
     /* v97 名字纠错：学生名册手工录入/编辑时也按规则归一写法 */
     if(store==="students"&&obj.name)obj.name=normNameAlias(obj.name);
+    /* v165：档案改班级 → 自动追加异动台账（转班，时间精确到分钟）——新增学生/未变班不触发 */
+    if(store==="students"&&id&&typeof autoTransferOnClsChange==="function"&&normClsNum(rec.cls)!==normClsNum(obj.cls)){
+      await autoTransferOnClsChange(rec,obj);
+    }
     /* v111：改名=全库联动（历次成绩行/异动/值日/沟通记录一并更名 + 自动登记纠错规则） */
     if(store==="students"&&id&&rec.name&&obj.name&&obj.name!==rec.name){
       const n=await propagateStudentRename(rec.name,obj.name,obj.cls,rec.cls);
@@ -9557,6 +9561,20 @@ function normClsNum(s){
   return t;
 }
 /* 名单快照：date 当天应考名单（时间线回放；反复调班自动算对） */
+/* v165：档案改班级 → 自动追加异动台账（类型=转班，时间精确到分钟） */
+function aiNowHM(){const d=new Date();return String(d.getHours()).padStart(2,"0")+":"+String(d.getMinutes()).padStart(2,"0");}
+async function autoTransferOnClsChange(rec,obj){
+  try{
+    const oldC=normClsNum(rec&&rec.cls),newC=normClsNum(obj&&obj.cls);
+    if(oldC==null||newC==null||oldC===newC)return false;
+    const t={id:uid(),name:obj.name||rec.name||"",type:"cls_move",date:todayStr(),time:aiNowHM(),
+      cls:String(rec.cls||""),from:String(rec.cls||""),to:String(obj.cls||""),
+      reason:"自动记录（档案改班级）",_ut:Date.now()};
+    (State.data.transfers=State.data.transfers||[]).push(t);
+    await putRec("transfers",t);
+    return true;
+  }catch(e){return false;}
+}
 function rosterAt(date){
   const ds=String(date||"9999-12-31");
   return rosterPool().map(p=>{
@@ -9613,6 +9631,7 @@ function jwTransfer(){
     <select class="searchbox" id="trClsSel" style="max-width:100px"><option value="">全部班级</option>${clss.map(c=>`<option value="${escA(c)}"${fCls===c?" selected":""}>${escA(c)}班</option>`).join("")}</select>
     <input class="searchbox" placeholder="搜索姓名/原因…" value="${escA(State.trQ||"")}" id="trSearch" style="max-width:160px">
     <button class="btn" data-act="rosterExport" title="按异动台账回放到基准日期（默认今天），导出下次考试参考名单，姓名/班级/身份证号三列">⬇️ 导出应考名单</button>
+    <button class="btn primary" data-act="transferLogExport" title="导出全部异动台账（发生时间精确到分钟，带表格线可打印）">📊 导出台账</button>
     <button class="btn primary" data-act="transferNew">＋ 新增异动</button></h3>
     <div class="notice blue"><b>状态总览（按每生最新记录推导，共 ${pool.length} 人）：</b>${stHtml||"暂无异动记录，全部在读"}</div>
     ${trace?`<div class="notice blue"><b>📜 历史追溯：${escA(trace)}</b>（按时间正序，共 ${list.length} 条）<span class="spacer"></span><button class="btn sm" data-act="transferBack">↩ 退出追溯</button></div>`:""}
@@ -9682,7 +9701,7 @@ function transferForm(rec){
     <div id="trStuCard">${selName?transferStuCard(selName):'<div class="notice">👆 请先在上方搜索并点选学生</div>'}</div>
     <div class="frow">
       <div class="field" style="flex:1"><label>② 异动类型</label><select id="trType">${TRANSFER_TYPES.map(t=>`<option value="${t[0]}"${rec.type===t[0]?" selected":""}>${t[1]}</option>`).join("")}</select></div>
-      <div class="field" style="flex:.8"><label>发生时间</label><input type="date" id="trDate" value="${escA(rec.date||new Date().toISOString().slice(0,10))}"></div>
+      <div class="field" style="flex:.8"><label>发生时间</label><div style="display:flex;gap:6px"><input type="date" id="trDate" style="flex:1" value="${escA(rec.date||new Date().toISOString().slice(0,10))}"><input type="time" id="trTime" style="flex:1" value="${escA(rec.time||aiNowHM())}"></div></div>
     </div>
     <div class="frow">
       <div class="field"><label>变动前</label><input id="trFrom" value="${escA(rec.from||"")}"></div>
@@ -9743,10 +9762,10 @@ function transferForm(rec){
   showCard();
   $("#trSave").onclick=async()=>{
     if(!selName)return toast("请先搜索并点选学生");
-    const name=selName,type=$("#trType").value,date=$("#trDate").value;
+    const name=selName,type=$("#trType").value,date=$("#trDate").value,time=($("#trTime")||{}).value||aiNowHM();
     if(!date)return toast("请填写发生时间");
     const p=pool.find(x=>x.name===name)||{};
-    const obj={id:rec.id||uid(),name,type,date,
+    const obj={id:rec.id||uid(),name,type,date,time,
       cls:p.cls||rec.cls||"",
       from:$("#trFrom").value.trim(),to:$("#trTo").value.trim(),
       reason:$("#trReason").value.trim(),note:$("#trNote").value.trim()};
@@ -9839,7 +9858,7 @@ function buildRosterExport(date){
   const rows=sorted.map(p=>[p.name,String(p.cls||""),idcardOfName(p.name)]);
   const excluded=snap.filter(p=>NOT_EXAM.includes(p.status));
   const missingIdc=rows.filter(r=>!r[2]).map(r=>r[0]);
-  return{date:ds,head:["姓名","班级","身份证号"],rows,total:rows.length,missingIdc,excluded:excluded.map(p=>({name:p.name,status:p.status}))};
+  return{date:ds,head:["姓名","班级","身份证号"],rows,total:rows.length,missingIdc,excluded:excluded.map(p=>({name:p.name,status:p.status,cls:p.clsNow||p.cls||""}))};
 }
 function doRosterExport(date){
   const P=buildRosterExport(date);
@@ -9854,6 +9873,29 @@ function doRosterExport(date){
     for(let R=rg.s.r+1;R<=rg.e.r;R++){const a=XLSX.utils.encode_cell({r:R,c:2});if(ws[a])ws[a].z="@";}
   }catch(e){}
   XLSX.utils.book_append_sheet(wb,ws,"应考名单");
+  /* v165：第 2 张表「异动排除」——被排除学生+原因+发生时间，导出文件内一眼核对 */
+  if(P.excluded&&P.excluded.length){
+    const exHead=["姓名","排除原因","原班级","发生时间"];
+    const exRows=P.excluded.map(x=>{
+      const tr=(State.data.transfers||[]).filter(t=>t.name===x.name).sort((a,b)=>String(b.date||"").localeCompare(String(a.date||"")))[0];
+      return [x.name,x.status||"",x.cls||"",tr?trLogTime(tr):""];
+    });
+    const ws2=XLSX.utils.aoa_to_sheet([["按异动排除的学生（"+exRows.length+" 人）"],[exHead],...exRows]);
+    ws2["!cols"]=[{wch:10},{wch:12},{wch:8},{wch:18}];
+    ws2["!rows"]=[{hpt:22},{hpt:20}];
+    ws2["!merges"]=[{s:{r:0,c:0},e:{r:0,c:exHead.length-1}}];
+    if(ws2["!ref"]){
+      const rg2=XLSX.utils.decode_range(ws2["!ref"]);
+      for(let R=rg2.s.r;R<=rg2.e.r;R++)for(let C=rg2.s.c;C<=rg2.e.c;C++){
+        const addr=XLSX.utils.encode_cell({r:R,c:C});const cell=ws2[addr];if(!cell)continue;
+        const stl={border:{top:{style:"thin"},bottom:{style:"thin"},left:{style:"thin"},right:{style:"thin"}},alignment:{vertical:"center"}};
+        if(R===0){stl.font={bold:true,sz:13};stl.alignment=Object.assign(stl.alignment,{horizontal:"center"});}
+        else if(R===1){stl.font={bold:true};stl.fill={fgColor:{rgb:"EFEFEF"}};stl.alignment=Object.assign(stl.alignment,{horizontal:"center"});}
+        cell.s=stl;
+      }
+    }
+    XLSX.utils.book_append_sheet(wb,ws2,"异动排除");
+  }
   XLSX.writeFile(wb,"下次考试参考名单_截至"+P.date+".xlsx");
   toast(`已导出截至 ${P.date} 的应考名单 ${P.total} 人（姓名/班级/身份证号三列）`+(P.missingIdc.length?`；⚠ ${P.missingIdc.length} 人缺身份证号已留空`:""));
 }
@@ -9884,6 +9926,37 @@ ACTIONS.rosterExport=()=>{
 };
 /* 子页注册：见 jw/jw_data.js 的 JW_GROUPS（学生组["transfer","异动记录"]）与 renderJw 的路由表；
    ACTIONS 均为全局挂载，无需额外注册。 */
+/* ===== v165：导出异动台账（发生时间精确到分钟；发生时间列在事由备注之前） ===== */
+function trLogTime(t){return t.time?(""+t.date+" "+t.time):(""+t.date||"");}
+ACTIONS.transferLogExport=()=>{
+  const list=(State.data.transfers||[]).slice().sort((a,b)=>
+    String(b.date||"").localeCompare(String(a.date||""))||(String(b.time||"").localeCompare(String(a.time||"")))||((b._ut||0)-(a._ut||0)));
+  if(!list.length)return toast("异动台账为空");
+  const head=["序号","姓名","类型","原班级","去向","发生时间","事由/备注"];
+  const rows=list.map((t,i)=>[i+1,t.name||"",TRANSFER_LABEL[t.type]||t.type||"",
+    t.from!==undefined&&t.from!==""?t.from:(t.cls||""),t.to||"",trLogTime(t),t.reason||t.note||""]);
+  const tt="学生异动台账（截至 "+todayStr()+" "+aiNowHM()+" · 共 "+list.length+" 条）";
+  const wb=XLSX.utils.book_new();
+  const ws=XLSX.utils.aoa_to_sheet([[tt],[head],...rows]);
+  ws["!cols"]=[{wch:5},{wch:10},{wch:10},{wch:8},{wch:10},{wch:18},{wch:30}];
+  ws["!rows"]=[{hpt:24},{hpt:20}];
+  ws["!merges"]=[{s:{r:0,c:0},e:{r:0,c:head.length-1}}];
+  ws["!margins"]={left:0.39,right:0.39,top:0.59,bottom:0.59,header:0.31,footer:0.31};
+  if(ws["!ref"]){
+    const rg=XLSX.utils.decode_range(ws["!ref"]);
+    for(let R=rg.s.r;R<=rg.e.r;R++)for(let C=rg.s.c;C<=rg.e.c;C++){
+      const addr=XLSX.utils.encode_cell({r:R,c:C});const cell=ws[addr];if(!cell)continue;
+      const stl={border:{top:{style:"thin"},bottom:{style:"thin"},left:{style:"thin"},right:{style:"thin"}},alignment:{vertical:"center"}};
+      if(R===0){stl.font={bold:true,sz:13};stl.alignment=Object.assign(stl.alignment,{horizontal:"center"});}
+      else if(R===1){stl.font={bold:true};stl.fill={fgColor:{rgb:"EFEFEF"}};stl.alignment=Object.assign(stl.alignment,{horizontal:"center"});}
+      cell.s=stl;
+    }
+  }
+  XLSX.utils.book_append_sheet(wb,ws,"异动台账");
+  XLSX.writeFile(wb,"学生异动台账_截至"+todayStr()+".xlsx");
+  toast("已导出异动台账 "+list.length+" 条（带表格线，A4 纵向直接可打）");
+};
+
 
 /* ================= 数据导出与纠错面板（v91 建，v111 更名收口） =================
    定位：全工作台「学生数据」导出的统一收口 + 名字纠错规则管理。
