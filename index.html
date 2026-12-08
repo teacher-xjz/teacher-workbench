@@ -9595,7 +9595,8 @@ async function autoTransferOnClsChange(rec,obj){
   try{
     const oldC=normClsNum(rec&&rec.cls),newC=normClsNum(obj&&obj.cls);
     if(oldC==null||newC==null||oldC===newC)return false;
-    const t={id:uid(),name:obj.name||rec.name||"",type:"cls_move",date:todayStr(),time:aiNowHM(),
+    const t={id:uid(),name:obj.name||rec.name||"",idcard:(typeof idcardOfName==="function")?idcardOfName(obj.name||rec.name||""):"",
+      type:"cls_move",date:todayStr(),time:aiNowHM(),
       cls:String(rec.cls||""),from:String(rec.cls||""),to:String(obj.cls||""),
       reason:"自动记录（档案改班级）",_ut:Date.now()};
     (State.data.transfers=State.data.transfers||[]).push(t);
@@ -9611,7 +9612,8 @@ async function autoTransferOnStatusChange(rec,obj){
     if(oldSt===newSt)return false;
     const act=STATUS_ACTION_MAP[newSt];
     if(!act)return false;
-    const t={id:uid(),name:obj.name||rec.name||"",type:act,date:todayStr(),time:aiNowHM(),
+    const t={id:uid(),name:obj.name||rec.name||"",idcard:(typeof idcardOfName==="function")?idcardOfName(obj.name||rec.name||""):"",
+      type:act,date:todayStr(),time:aiNowHM(),
       cls:String((rec&&rec.cls)||obj.cls||""),from:oldSt==="在读"?String(rec.cls||""):oldSt,
       to:newSt==="在读"?String(obj.cls||""):newSt,
       reason:"自动记录（档案改状态："+oldSt+"→"+newSt+"）",_ut:Date.now()};
@@ -9627,10 +9629,20 @@ function trHealthScan(){
   const byKey={};
   snap.forEach(p=>{byKey[p.name+"|"+String(p.cls||"")]=p;});
   const out=[];
+  const stDb=s=>String(s.status||"").trim()||"在读";
+  /* v173：同身份证多条名册记录 = 重复录入（数据错误） */
+  const idSeen={};
+  stus.forEach(s=>{
+    const idc=String(s.idcard||"").trim();
+    if(!idc)return;
+    if(idSeen[idc])out.push({name:String(s.name||"").trim(),cls:String(s.cls||""),db:stDb(s),replay:"—",
+      reason:"⚠ 身份证重复录入（与「"+idSeen[idc]+"」同证）：请删除多余记录",last:"—"});
+    else idSeen[idc]=String(s.name||"").trim();
+  });
   stus.forEach(s=>{
     const nm=String(s.name||"").trim();
-    const st=String(s.status||"").trim()||"在读";
-    const p=byKey[nm+"|"+String(s.cls||"")]||byKey[nm+"|"+String(s.clsNow!=null?s.clsNow:"")];
+    const st=stDb(s);
+    const p=byKey[nm+"|"+String(s.cls||"")]||byKey[nm+"|"+String(clsNumStrict(s.cls)!=null?clsNumStrict(s.cls):"")];
     if(!p)return;
     const replay=String(p.status||"").trim();
     if(replay!==st){
@@ -9699,19 +9711,25 @@ function rosterAt(date){
     /* v171：本条目归属异动链——①链尾(最新去向)=本条目班（名册/考试行都算）②链尾空(退学/休学)且链首班=本条目班；
        ③纯考试行条目（不在名册）额外允许链首班匹配（学生转班前的历史考试行跟随异动链） */
     const pN=clsNumStrict(p.cls);
+    const sameName=(State.data.students||[]).filter(x=>String(x.name||"").trim()===p.name);
+    const stu=sameName.find(x=>normClsNum(x.cls)===pN)
+      ||(sameName.length===1?sameName[0]:null);
     const chains=trChains().filter(c=>c.nm===p.name);
-    let myCh=chains.find(c=>c.tail!=null&&pN!=null&&c.tail===pN)
+    const myId=String((stu||{}).idcard||"").trim();
+    /* v173：异动记录带 idcard 的，按身份证精确归属（重名学生互不干扰） */
+    let myCh=myId?chains.find(c=>c.items.some(t=>String(t.idcard||"").trim()===myId)):null;
+    if(!myCh)myCh=chains.find(c=>c.tail!=null&&pN!=null&&c.tail===pN)
       ||chains.find(c=>c.tail==null&&c.firstCls!=null&&pN!=null&&c.firstCls===pN)
       ||(p.inRoster!==true?chains.find(c=>c.firstCls!=null&&pN!=null&&c.firstCls===pN):null);
     let cur=null;
     if(myCh){
-      const items=myCh.items.filter(t=>String(t.date||"")<=ds);
+      const items=myCh.items.filter(t=>String(t.date||"")<=ds&&(!String(t.idcard||"").trim()||!myId||String(t.idcard||"").trim()===myId));
       items.forEach(t=>{
         if(!cur||String(t.date||"")>String(cur.date||"")||(String(t.date||"")===String(cur.date||"")&&(String(t.time||"")>String(cur.time||"")||(t._ut||0)>(cur._ut||0))))cur=t;
       });
     }
     let clsNow=p.cls,status="在读";
-    const stu=(State.data.students||[]).find(x=>String(x.name||"").trim()===p.name&&clsNumStrict(x.cls)===pN);
+    /* v173 身份证消歧：本条目对应的名册记录——①idcard+班级双匹配 ②班级匹配 ③同名唯一兜底 */
     if(cur){
       /* 状态按基准日期推导（与 clsNow 同源）：休学→复学的时间线可正确回到在读 */
       status=(()=>{switch(cur.type){
@@ -9723,9 +9741,14 @@ function rosterAt(date){
       else if(cur.type==="transfer_in"){clsNow=clsNumStrict(cur.to)||clsNow;status="在读";}
       else if(cur.type==="quit"||cur.type==="out_borrow"||cur.type==="transfer_out")clsNow="";
     }else{
-      /* v95 名册状态兜底（v171：本条目班级精确匹配） */
+      /* v95 名册状态兜底：本条目班级精确匹配；v173——纯考试行条目（名册无同班记录）继承唯一同名名册的状态
+         （张欣乐型：26.11 在 15 班考试、名册唯一记录在 22 班已离校 → 考试行继承"已离校"，正确排除） */
       const st=String((stu||{}).status||"").trim();
       if(st&&st!=="在读")status=st;
+      else if(!stu&&sameName.length===1){
+        const only=sameName[0];const ost=String(only.status||"").trim();
+        if(ost&&ost!=="在读"){status=ost;if(clsNumStrict(only.cls)!=null)clsNow=clsNumStrict(only.cls)||clsNow;}
+      }
     }
     return{name:p.name,cls:p.cls,absent:p.absent,clsNow,status,inPool:!!cur};
   });
@@ -9898,7 +9921,7 @@ function transferForm(rec){
     const name=selName,type=$("#trType").value,date=$("#trDate").value,time=($("#trTime")||{}).value||aiNowHM();
     if(!date)return toast("请填写发生时间");
     const p=pool.find(x=>x.name===name)||{};
-    const obj={id:rec.id||uid(),name,type,date,time,
+    const obj={id:rec.id||uid(),name,type,date,time,idcard:(typeof idcardOfName==="function")?idcardOfName(name):"",
       cls:p.cls||rec.cls||"",
       from:$("#trFrom").value.trim(),to:$("#trTo").value.trim(),
       reason:$("#trReason").value.trim(),note:$("#trNote").value.trim()};
