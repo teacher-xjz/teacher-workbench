@@ -8548,7 +8548,7 @@ function elistFill(){
   const dEl=$("#elistDate");if(!dEl)return;
   const P=buildRosterExport(dEl.value);
   if(!P){box.innerHTML="";return;}
-  const byCls={};P.rows.forEach(r=>{const c=r[1]||"未分班";byCls[c]=(byCls[c]||0)+1;});
+  const byCls={};P.rows.forEach(r=>{const c=r[2]||"未分班";byCls[c]=(byCls[c]||0)+1;});
   const dist=Object.entries(byCls).sort((a,b)=>Number(a[0])-Number(b[0])).map(([c,n])=>c+"班"+n).join(" · ");
   box.innerHTML=`<div class="notice"><b>截至 ${escA(P.date)}：应考 ${P.total} 人</b>${P.excluded.length?` · 按异动排除 ${P.excluded.length} 人（${P.excluded.slice(0,8).map(x=>escA(x.name)+"·"+escA(x.status)).join("、")}${P.excluded.length>8?" 等":""}）`:"（无排除）"}<div class="muted" style="margin-top:4px">${escA(dist)}</div>
   ${P.leaked&&P.leaked.length?`<div style="margin-top:8px;color:#b45309">⚠ 挂在离校池但状态为「在读」的学生 ${P.leaked.length} 人（已按离校池规则拦下，未进名单）：${escA(P.leaked.slice(0,10).join("、"))}${P.leaked.length>10?" 等":""}——请到学生档案更正其「在读状态」</div>`:""}
@@ -9990,23 +9990,49 @@ function buildRosterExport(date){
   const on=snap.filter(p=>!NOT_EXAM.includes(p.status)&&!(exitClsN!=null&&normClsNum(p.clsNow)===exitClsN));
   const sorted=on.slice().sort((a,b)=>String(a.cls||"zz").localeCompare(String(b.cls||"zz"),"zh")||
     String(a.name||"").localeCompare(String(b.name||""),"zh"));
-  const rows=sorted.map(p=>[p.name,String(p.cls||""),idcardOfName(p.name)]);
+  /* v173：考务导入格式（11 列）——学校|年级|行政班|姓名|学号(身份证)|考号(空)|班内序号(公式)|选科1|选科2|选科3|外语科目 */
+  const school=(typeof settings==="function"&&settings().school)||"平昌二中";
+  const subjCombo=clsN=>{if(clsN==null)return["物理","化学","生物"];if(clsN<=12)return["物理","化学","生物"];if(clsN<=14)return["物理","化学","地理"];return["历史","政治","地理"];};
+  const langOf=name=>{let lang="英语";
+    (State.data.exams||[]).slice().sort((a,b)=>String(b.date||"").localeCompare(String(a.date||""))).forEach(e=>(e.rows||[]).forEach(r=>{
+      if(String(r.name||"").trim()===name&&r.lang)lang=r.lang;}));
+    return lang;};
+  const rows=sorted.map(p=>{
+    const idc=idcardOfName(p.name);
+    const combo=subjCombo(normClsNum(p.clsNow));
+    return[school,"",normClsNum(p.clsNow)||"",p.name||"",idc,"","",
+      combo[0],combo[1],combo[2],langOf(p.name)];
+  });
   const excluded=snap.filter(p=>NOT_EXAM.includes(p.status));
   const leaked=snap.filter(p=>!NOT_EXAM.includes(p.status)&&exitClsN!=null&&normClsNum(p.clsNow)===exitClsN&&p.status==="在读").map(p=>p.name);
-  const missingIdc=rows.filter(r=>!r[2]).map(r=>r[0]);
-  return{date:ds,head:["姓名","班级","身份证号"],rows,total:rows.length,missingIdc,excluded:excluded.map(p=>({name:p.name,status:p.status,cls:p.clsNow||p.cls||""})),leaked};
+  const missingIdc=rows.filter(r=>!r[4]).map(r=>r[3]);
+  return{date:ds,head:["学校","年级","行政班","姓名","学号","考号","班内序号","选科1","选科2","选科3","外语科目"],rows,total:rows.length,missingIdc,excluded:excluded.map(p=>({name:p.name,status:p.status,cls:p.clsNow||p.cls||""})),leaked};
 }
 function doRosterExport(date){
   const P=buildRosterExport(date);
   if(!P)return toast("请先选择基准日期");
   if(!P.total)return toast("该日期无应考学生");
   const wb=XLSX.utils.book_new();
-  const ws=XLSX.utils.aoa_to_sheet([P.head,...P.rows]);
-  ws["!cols"]=[{wch:12},{wch:10},{wch:22}];
-  /* v142：身份证号列强制文本格式，防 Excel 科学计数法丢位数 */
+  /* v173：考务导入格式（11 列）——表头 1 行+数据从第 2 行起；班内序号=COUNTIF 公式（删行自动重排） */
+  const aoa=[P.head];
+  P.rows.forEach((r,i)=>{
+    const xr=aoa.length+1; /* Excel 实际行号（表头=1） */
+    aoa.push([r[0],r[1],r[2],r[3],r[4],r[5],{f:"=COUNTIF($C$2:C"+xr+",C"+xr+")"},r[7],r[8],r[9],r[10]]);
+  });
+  const ws=XLSX.utils.aoa_to_sheet(aoa);
+  ws["!cols"]=[{wch:12},{wch:8},{wch:8},{wch:10},{wch:22},{wch:12},{wch:9},{wch:8},{wch:8},{wch:8},{wch:10}];
+  ws["!autofilter"]={ref:XLSX.utils.encode_range({s:{r:0,c:0},e:{r:aoa.length-1,c:10}})};
+  /* 学号列(身份证)=文本格式防科学计数法；表头加粗灰底+全表细边框 */
   try{
     const rg=XLSX.utils.decode_range(ws["!ref"]);
-    for(let R=rg.s.r+1;R<=rg.e.r;R++){const a=XLSX.utils.encode_cell({r:R,c:2});if(ws[a])ws[a].z="@";}
+    for(let R=rg.s.r;R<=rg.e.r;R++)for(let C=rg.s.c;C<=rg.e.c;C++){
+      const addr=XLSX.utils.encode_cell({r:R,c:C});const cell=ws[addr];if(!cell)continue;
+      if(R===0){cell.t="s";}
+      if(R>0&&C===4&&cell.v)cell.z="@";
+      const stl={border:{top:{style:"thin"},bottom:{style:"thin"},left:{style:"thin"},right:{style:"thin"}}};
+      if(R===0){stl.font={bold:true};stl.fill={fgColor:{rgb:"FDE9E9"}};stl.alignment={horizontal:"center"};}
+      cell.s=stl;
+    }
   }catch(e){}
   XLSX.utils.book_append_sheet(wb,ws,"应考名单");
   /* v165：第 2 张表「异动排除」——被排除学生+原因+发生时间，导出文件内一眼核对 */
@@ -10052,7 +10078,7 @@ function doRosterExport(date){
     XLSX.utils.book_append_sheet(wb,ws3,"离校池漏改");
   }
   XLSX.writeFile(wb,"下次考试参考名单_截至"+P.date+".xlsx");
-  toast(`已导出截至 ${P.date} 的应考名单 ${P.total} 人（姓名/班级/身份证号三列）`+(P.missingIdc.length?`；⚠ ${P.missingIdc.length} 人缺身份证号已留空`:""));
+  toast(`已导出截至 ${P.date} 的应考名单 ${P.total} 人（考务导入格式：学校/年级/行政班/姓名/学号/考号/班内序号/选科/外语；班内序号=公式自动重排）`+(P.missingIdc.length?`；⚠ ${P.missingIdc.length} 人缺身份证号已留空`:""));
 }
 /* 导出面板：选基准日期（默认今天）→ 预览人数与被排除者 → 导出 */
 ACTIONS.rosterExport=()=>{
@@ -10070,7 +10096,7 @@ ACTIONS.rosterExport=()=>{
     const P=buildRosterExport(sel.value);
     if(!P){prev.innerHTML="";return;}
     /* 班级分布一行，方便编排考场 */
-    const byCls={};P.rows.forEach(r=>{const c=r[1]||"未分班";byCls[c]=(byCls[c]||0)+1;});
+    const byCls={};P.rows.forEach(r=>{const c=r[2]||"未分班";byCls[c]=(byCls[c]||0)+1;});
     const dist=Object.entries(byCls).sort((a,b)=>Number(a[0])-Number(b[0])).map(([c,n])=>c+"班"+n).join(" · ");
     prev.innerHTML=`<div class="notice"><b>截至 ${escA(P.date)}：应考 ${P.total} 人</b>${P.excluded.length?` · 按异动排除 ${P.excluded.length} 人（${P.excluded.slice(0,8).map(x=>escA(x.name)+"·"+escA(x.status)).join("、")}${P.excluded.length>8?" 等":""}）`:"（无排除）"}<div class="muted" style="margin-top:4px">${escA(dist)}</div>
     ${P.leaked&&P.leaked.length?`<div style="margin-top:8px;color:#b45309">⚠ 挂在离校池但状态为「在读」的学生 ${P.leaked.length} 人——请到学生档案更正其「在读状态」</div>`:""}
