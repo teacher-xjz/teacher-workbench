@@ -1937,7 +1937,7 @@ var XLSX={};function make_xlsx_lib(a){a.version="0.18.5",a.style_version="1.2.0"
 </script>
 <script>
 "use strict";
-window.APP_VERSION="v170";
+window.APP_VERSION="v171";
 "use strict";
 /* ================= 工具 ================= */
 /* 版本号：由 build.py 注入 window.APP_VERSION，显示在顶栏标题下方 */
@@ -4909,6 +4909,9 @@ function profileCard(st){
     });
   });
   const comms=State.data.comm.filter(r=>!r.deleted&&r.name===st.name).sort((a,b)=>String(b.dt||"").localeCompare(String(a.dt||"")));
+  /* v171：异动轨迹（按姓名匹配台账记录，倒序） */
+  const mytr=(State.data.transfers||[]).filter(t=>String(t.name||"").trim()===st.name)
+    .sort((a,b)=>String(b.date||"").localeCompare(String(a.date||""))||String(b.time||"").localeCompare(String(a.time||""))||((b._ut||0)-(a._ut||0)));
   return `<div id="profCard" style="background:var(--card,#fff);border:1px solid var(--line,#e2e8f0);border-radius:12px;padding:12px 16px">
     <div style="display:flex;align-items:center;gap:10px">
       <div style="width:38px;height:38px;border-radius:50%;background:#eff6ff;color:#2563eb;display:flex;align-items:center;justify-content:center;font-weight:600;font-size:14px">${esc((st.name||"?").slice(0,1))}</div>
@@ -4928,6 +4931,10 @@ function profileCard(st){
       <div style="background:#f8fafc;border-radius:8px;padding:6px 10px;font-size:12.5px;display:flex;align-items:center;gap:6px"><span style="color:#64748b;font-size:11px">父亲</span><b style="font-weight:400">${esc(st.father||"—")}</b><b class="ctr-mask" data-act="maskToggle" data-mid="${maskReg("tel",st.fatherPhone)}" style="cursor:pointer;border-bottom:1px dashed #cbd5e1;font-weight:400">${esc(maskTel(st.fatherPhone))}</b></div>
       <div style="background:#f8fafc;border-radius:8px;padding:6px 10px;font-size:12.5px;display:flex;align-items:center;gap:6px"><span style="color:#64748b;font-size:11px">母亲</span><b style="font-weight:400">${esc(st.mother||"—")}</b><b class="ctr-mask" data-act="maskToggle" data-mid="${maskReg("tel",st.motherPhone)}" style="cursor:pointer;border-bottom:1px dashed #cbd5e1;font-weight:400">${esc(maskTel(st.motherPhone))}</b></div>
     </div>
+    ${mytr.length?`<div style="margin:10px 0;background:#fffbeb;border:1px solid #fde68a;border-radius:8px;padding:8px 12px">
+      <div style="font-size:12px;font-weight:600;color:#92400e;margin-bottom:4px">📌 异动轨迹（${mytr.length} 条）</div>
+      ${mytr.map(t=>`<div style="font-size:12.5px;line-height:1.9;color:#78350f">• ${escA(t.date||"")}${t.time?" "+escA(t.time):""} — <b>${escA((typeof TRANSFER_LABEL!=="undefined"&&TRANSFER_LABEL[t.type])||t.type||"")}</b>${(t.from||t.to)?`（${escA(t.from||t.cls||"—")} → ${escA(t.to||"—")}）`:""}${t.reason?" · "+escA(t.reason):""}${t.note?" · "+escA(t.note):""}</div>`).join("")}
+    </div>`:""}
     ${cols.length?`<div style="overflow-x:hidden"><table style="width:100%;border-collapse:collapse;table-layout:fixed;font-size:12.5px">
       <colgroup><col style="width:76px">${cols.map(()=>`<col style="width:40px">`).join("")}<col style="width:44px"><col style="width:44px"><col style="width:62px"><col style="width:62px"><col style="width:56px"><col style="width:34px"></colgroup>
       <thead><tr><th style="text-align:left;font-weight:500;color:#64748b;padding:4px;border-bottom:1px solid #e2e8f0">考试</th>${cols.map(c=>`<th style="font-weight:500;color:#64748b;padding:4px;border-bottom:1px solid #e2e8f0">${esc(c)}</th>`).join("")}<th style="font-weight:500;color:#64748b;padding:4px;border-bottom:1px solid #e2e8f0">总分</th><th style="font-weight:500;color:#64748b;padding:4px;border-bottom:1px solid #e2e8f0">语数外</th><th style="font-weight:500;color:#64748b;padding:4px;border-bottom:1px solid #e2e8f0">年级名次</th><th style="font-weight:500;color:#64748b;padding:4px;border-bottom:1px solid #e2e8f0">方向名次</th><th style="font-weight:500;color:#64748b;padding:4px;border-bottom:1px solid #e2e8f0">班级名次</th><th style="font-weight:500;color:#64748b;padding:4px;border-bottom:1px solid #e2e8f0">趋势</th></tr></thead>
@@ -5574,6 +5581,7 @@ function setTabBasic(){
       <div class="field" style="flex:.6"><label>我的班级（显示名）</label><input id="stCls" value="${escA(s.cls)}"></div>
       <div class="field" style="flex:.5"><label>班级代码（成绩表中的编号）</label><input id="stClsCode" value="${escA(s.clsCode)}"></div>
       <div class="field" style="flex:.6"><label>我的姓名（用于个人课表提取）</label><input id="stMyName" value="${escA(s.myName||"")}" placeholder="如：谢俊中"></div>
+      <div class="field" style="flex:.5"><label>离校池班级号（异动学生挂靠班，不进应考名单）</label><input id="stExitCls" value="${escA(s.exitCls||"22")}"></div>
     </div>
     <button class="btn primary" data-act="saveSettings">保存基本信息</button></div>`;
 }
@@ -5652,7 +5660,7 @@ function renderSet(){
 }
 ACTIONS.saveSettings=async()=>{
   const s=settings();
-  s.school=$("#stSchool").value.trim();s.grade=$("#stGrade").value.trim();s.cls=$("#stCls").value.trim();s.clsCode=$("#stClsCode").value.trim();s.myName=$("#stMyName").value.trim();
+  s.school=$("#stSchool").value.trim();s.grade=$("#stGrade").value.trim();s.cls=$("#stCls").value.trim();s.clsCode=$("#stClsCode").value.trim();s.myName=$("#stMyName").value.trim();s.exitCls=$("#stExitCls").value.trim()||"22";
   await saveMeta("settings",s);toast("已保存");render();
 };
 /* ================= 设置密码锁 ================= */
@@ -8539,6 +8547,7 @@ function elistFill(){
   const byCls={};P.rows.forEach(r=>{const c=r[1]||"未分班";byCls[c]=(byCls[c]||0)+1;});
   const dist=Object.entries(byCls).sort((a,b)=>Number(a[0])-Number(b[0])).map(([c,n])=>c+"班"+n).join(" · ");
   box.innerHTML=`<div class="notice"><b>截至 ${escA(P.date)}：应考 ${P.total} 人</b>${P.excluded.length?` · 按异动排除 ${P.excluded.length} 人（${P.excluded.slice(0,8).map(x=>escA(x.name)+"·"+escA(x.status)).join("、")}${P.excluded.length>8?" 等":""}）`:"（无排除）"}<div class="muted" style="margin-top:4px">${escA(dist)}</div>
+  ${P.leaked&&P.leaked.length?`<div style="margin-top:8px;color:#b45309">⚠ 挂在离校池但状态为「在读」的学生 ${P.leaked.length} 人（已按离校池规则拦下，未进名单）：${escA(P.leaked.slice(0,10).join("、"))}${P.leaked.length>10?" 等":""}——请到学生档案更正其「在读状态」</div>`:""}
   ${P.missingIdc.length?`<div style="margin-top:8px;color:#b45309">⚠ 缺身份证号 ${P.missingIdc.length} 人（导出将留空，请先到名册补录）：${escA(P.missingIdc.slice(0,10).join("、"))}${P.missingIdc.length>10?" 等":""}</div>`:`<div class="muted" style="margin-top:4px">✅ 全员身份证号齐全</div>`}</div>`;
 }
 ACTIONS.elistRefresh=()=>elistFill();
@@ -9517,19 +9526,23 @@ const TRANSFER_TYPES=[
 const TRANSFER_LABEL={};TRANSFER_TYPES.forEach(t=>TRANSFER_LABEL[t[0]]=t[1]);
 /* 应考名单池：考试库 rows 并集（含缺考）∪ 名册；缺考=该生在某场考试有行但无任何成绩 */
 function rosterPool(){
+  /* v171：key=姓名+班级（同名不同人各归各条目，修复重名学生被池合并导致的名单缺人/串班） */
   const map=new Map();
+  const kOf=(nm,c)=>nm+"|"+String(normClsNum(c));
   (State.data.exams||[]).forEach(e=>(e.rows||[]).forEach(r=>{
     const nm=String(r.name||"").trim();if(!nm)return;
-    let cur=map.get(nm);
-    if(!cur){cur={name:nm,cls:String(r.cls||""),absent:true,exams:0};map.set(nm,cur);}
+    const k=kOf(nm,r.cls);
+    let cur=map.get(k);
+    if(!cur){cur={name:nm,cls:String(r.cls||""),absent:true,exams:0,_k:k};map.set(k,cur);}
     cur.exams++;if(!cur.cls)cur.cls=String(r.cls||"");
     const has=!!(r.total||Object.values(r.s||{}).some(v=>v!=null&&v!==""));
     if(has)cur.absent=false;
   }));
   (State.data.students||[]).forEach(s=>{
     const nm=String(s.name||"").trim();if(!nm)return;
-    let cur=map.get(nm);
-    if(!cur){cur={name:nm,cls:String(s.cls||""),absent:true,exams:0};map.set(nm,cur);}
+    const k=kOf(nm,s.cls);
+    let cur=map.get(k);
+    if(!cur){cur={name:nm,cls:String(s.cls||""),absent:true,exams:0,_k:k};map.set(k,cur);}
     cur.inRoster=true;if(!cur.cls)cur.cls=String(s.cls||"");
   });
   return [...map.values()].sort((a,b)=>String(a.cls||"zz").localeCompare(String(b.cls||"zz"),"zh")||a.name.localeCompare(b.name,"zh"));
@@ -9580,39 +9593,76 @@ async function autoTransferOnClsChange(rec,obj){
     return true;
   }catch(e){return false;}
 }
+/* v171：严格班号解析（非班号字符串一律 null——链引擎不能被"休学/巴中三中"等去向文本污染） */
+function clsNumStrict(v){
+  const t=String(v||"").trim();
+  let m=t.match(/(\d{1,3})\s*班/);if(m)return String(Number(m[1]));
+  m=t.match(/^\d{1,3}$/);if(m)return String(Number(m[0]));
+  return null;
+}
+/* v171：异动按姓名分组后串成「异动链」（链尾=学生最新所在班）——同名不同人各成独立链，互不干扰 */
+function trChains(){
+  const src=State.data.transfers||[];
+  const byName={};
+  src.forEach(t=>(byName[t.name]=byName[t.name]||[]).push(t));
+  const list=[];
+  for(const nm in byName){
+    const arr=byName[nm].slice().sort((a,b)=>String(a.date||"").localeCompare(String(b.date||""))||(a._ut||0)-(b._ut||0));
+    arr.forEach(t=>{
+      const f=clsNumStrict(t.cls!=null&&t.cls!==""?t.cls:t.from);
+      const to=clsNumStrict(t.to);
+      let ch=list.find(c=>c.nm===nm&&c.tail!=null&&f!=null&&c.tail===f);
+      if(!ch)ch=list.find(c=>c.nm===nm&&c.tail==null&&c.firstCls!=null&&f!=null&&c.firstCls===f);
+      if(!ch){ch={nm,items:[],tail:f,firstCls:f};list.push(ch);}
+      ch.items.push(t);
+      ch.tail=(to!=null)?to:null;
+    });
+  }
+  return list;
+}
 function rosterAt(date){
   const ds=String(date||"9999-12-31");
-  return rosterPool().map(p=>{
+  const snap=rosterPool().map(p=>{
+    /* v171：本条目归属异动链——①链尾(最新去向)=本条目班（名册/考试行都算）②链尾空(退学/休学)且链首班=本条目班；
+       ③纯考试行条目（不在名册）额外允许链首班匹配（学生转班前的历史考试行跟随异动链） */
+    const pN=clsNumStrict(p.cls);
+    const chains=trChains().filter(c=>c.nm===p.name);
+    let myCh=chains.find(c=>c.tail!=null&&pN!=null&&c.tail===pN)
+      ||chains.find(c=>c.tail==null&&c.firstCls!=null&&pN!=null&&c.firstCls===pN)
+      ||(p.inRoster!==true?chains.find(c=>c.firstCls!=null&&pN!=null&&c.firstCls===pN):null);
     let cur=null;
-    (State.data.transfers||[]).forEach(t=>{
-      if(t.name!==p.name||String(t.date||"")>ds)return;
-      if(!cur||String(t.date||"")>String(cur.date||"")||(String(t.date||"")===String(cur.date||"")&&(t._ut||0)>(cur._ut||0)))cur=t;
-    });
+    if(myCh){
+      const items=myCh.items.filter(t=>String(t.date||"")<=ds);
+      items.forEach(t=>{
+        if(!cur||String(t.date||"")>String(cur.date||"")||(String(t.date||"")===String(cur.date||"")&&(String(t.time||"")>String(cur.time||"")||(t._ut||0)>(cur._ut||0))))cur=t;
+      });
+    }
     let clsNow=p.cls,status="在读";
+    const stu=(State.data.students||[]).find(x=>String(x.name||"").trim()===p.name&&clsNumStrict(x.cls)===pN);
     if(cur){
       /* 状态按基准日期推导（与 clsNow 同源）：休学→复学的时间线可正确回到在读 */
       status=(()=>{switch(cur.type){
         case "quit":return "已退学";case "suspend":return "休学";case "out_borrow":return "借读外校";
         case "in_borrow":return "借读生";case "transfer_out":return "已转校";case "transfer_in":return "在读";
-        case "cls_move":return "现读"+(cur.to||"新班");
         default:return "在读";}})();
-      if(cur.type==="cls_move")clsNow=normClsNum(cur.to)||"";
-      else if(cur.type==="resume")clsNow=normClsNum(cur.to)||clsNow;
-      else if(cur.type==="transfer_in")clsNow=normClsNum(cur.to)||clsNow;
+      if(cur.type==="cls_move"){clsNow=clsNumStrict(cur.to)||"";status=(stu&&String(stu.status||"").trim())||"在读";}
+      else if(cur.type==="resume"){clsNow=clsNumStrict(cur.to)||clsNow;status="在读";}
+      else if(cur.type==="transfer_in"){clsNow=clsNumStrict(cur.to)||clsNow;status="在读";}
       else if(cur.type==="quit"||cur.type==="out_borrow"||cur.type==="transfer_out")clsNow="";
     }else{
-      /* v95 名册状态兜底（v90 扩展到任意日期）：学生完全无异动记录时，一律采用名册「在读状态」。
-         约定：22班等历史离校者不补台账、只在名册标「已离校」——名册状态就是他们唯一的状态事实，
-         任何日期回放都应排除；否则历史考试名单校验会把 22 班 88 人全误报为「应考在读但不在名单」。
-         有台账的学生不受影响（仍按台账时间线回放，异动生效前算在读——日期填错才会误报）。
-         匹配：同名唯一→直接用；重名→按班级消歧（考试行班级是旧班号时，靠同名唯一性兜住）。 */
-      const cands=(State.data.students||[]).filter(x=>String(x.name||"").trim()===p.name);
-      const hit=cands.length===1?cands[0]:cands.find(x=>normClsNum(x.cls)===normClsNum(p.cls));
-      const st=String((hit||{}).status||"").trim();
+      /* v95 名册状态兜底（v171：本条目班级精确匹配） */
+      const st=String((stu||{}).status||"").trim();
       if(st&&st!=="在读")status=st;
     }
     return{name:p.name,cls:p.cls,absent:p.absent,clsNow,status,inPool:!!cur};
   });
+  /* v171 回放后按「姓名+最终班级」去重：转班学生的旧班考试行与名册新班条目回放后同 clsNow，合并保留有台账者 */
+  const seen=new Set(),out=[];
+  snap.slice().sort((a,b)=>(b.inPool?1:0)-(a.inPool?1:0)).forEach(p=>{
+    const k=p.name+"|"+String(p.clsNow);
+    if(seen.has(k))return;seen.add(k);out.push(p);
+  });
+  return out;
 }
 /* ---------- 页面 ---------- */
 function jwTransfer(){
@@ -9858,13 +9908,16 @@ function buildRosterExport(date){
   const ds=String(date||todayStr());
   if(!ds)return null;
   const snap=rosterAt(ds);
-  const on=snap.filter(p=>!NOT_EXAM.includes(p.status));
+  const exitClsN=clsNumStrict((typeof settings==="function"&&(settings().exitCls||"22"))||"22");
+  /* v171：离校池班号兜底——最终班级=离校池的一律不进应考名单（不管状态），防"状态漏改"漏网 */
+  const on=snap.filter(p=>!NOT_EXAM.includes(p.status)&&!(exitClsN!=null&&normClsNum(p.clsNow)===exitClsN));
   const sorted=on.slice().sort((a,b)=>String(a.cls||"zz").localeCompare(String(b.cls||"zz"),"zh")||
     String(a.name||"").localeCompare(String(b.name||""),"zh"));
   const rows=sorted.map(p=>[p.name,String(p.cls||""),idcardOfName(p.name)]);
   const excluded=snap.filter(p=>NOT_EXAM.includes(p.status));
+  const leaked=snap.filter(p=>!NOT_EXAM.includes(p.status)&&exitClsN!=null&&normClsNum(p.clsNow)===exitClsN&&p.status==="在读").map(p=>p.name);
   const missingIdc=rows.filter(r=>!r[2]).map(r=>r[0]);
-  return{date:ds,head:["姓名","班级","身份证号"],rows,total:rows.length,missingIdc,excluded:excluded.map(p=>({name:p.name,status:p.status,cls:p.clsNow||p.cls||""}))};
+  return{date:ds,head:["姓名","班级","身份证号"],rows,total:rows.length,missingIdc,excluded:excluded.map(p=>({name:p.name,status:p.status,cls:p.clsNow||p.cls||""})),leaked};
 }
 function doRosterExport(date){
   const P=buildRosterExport(date);
@@ -9902,6 +9955,25 @@ function doRosterExport(date){
     }
     XLSX.utils.book_append_sheet(wb,ws2,"异动排除");
   }
+  /* v171：第 3 张表「离校池漏改」——挂在离校池但状态仍在读的学生（数据更正提醒） */
+  if(P.leaked&&P.leaked.length){
+    const ws3=XLSX.utils.aoa_to_sheet([["挂在离校池但状态为在读的学生（请到学生档案更正状态）"],[["姓名","当前状态","所在班级(离校池)"]],
+      ...P.leaked.map(nm=>{const tr=(State.data.transfers||[]).filter(t=>t.name===nm).sort((a,b)=>String(b.date||"").localeCompare(String(a.date||"")))[0];
+        const stu=(State.data.students||[]).find(x=>String(x.name||"").trim()===nm&&String(x.cls||"")==="22");
+        return [nm,"在读",stu?String(stu.cls||""):"22",tr?trLogTime(tr):""];})]);
+    ws3["!cols"]=[{wch:10},{wch:10},{wch:14},{wch:18}];
+    ws3["!rows"]=[{hpt:22},{hpt:20}];
+    if(ws3["!ref"]){
+      const rg3=XLSX.utils.decode_range(ws3["!ref"]);
+      for(let R=rg3.s.r;R<=rg3.e.r;R++)for(let C=rg3.s.c;C<=rg3.e.c;C++){
+        const addr=XLSX.utils.encode_cell({r:R,c:C});const cell=ws3[addr];if(!cell)continue;
+        const stl={border:{top:{style:"thin"},bottom:{style:"thin"},left:{style:"thin"},right:{style:"thin"}}};
+        if(R===0)stl.font={bold:true,sz:12};
+        cell.s=stl;
+      }
+    }
+    XLSX.utils.book_append_sheet(wb,ws3,"离校池漏改");
+  }
   XLSX.writeFile(wb,"下次考试参考名单_截至"+P.date+".xlsx");
   toast(`已导出截至 ${P.date} 的应考名单 ${P.total} 人（姓名/班级/身份证号三列）`+(P.missingIdc.length?`；⚠ ${P.missingIdc.length} 人缺身份证号已留空`:""));
 }
@@ -9924,6 +9996,7 @@ ACTIONS.rosterExport=()=>{
     const byCls={};P.rows.forEach(r=>{const c=r[1]||"未分班";byCls[c]=(byCls[c]||0)+1;});
     const dist=Object.entries(byCls).sort((a,b)=>Number(a[0])-Number(b[0])).map(([c,n])=>c+"班"+n).join(" · ");
     prev.innerHTML=`<div class="notice"><b>截至 ${escA(P.date)}：应考 ${P.total} 人</b>${P.excluded.length?` · 按异动排除 ${P.excluded.length} 人（${P.excluded.slice(0,8).map(x=>escA(x.name)+"·"+escA(x.status)).join("、")}${P.excluded.length>8?" 等":""}）`:"（无排除）"}<div class="muted" style="margin-top:4px">${escA(dist)}</div>
+    ${P.leaked&&P.leaked.length?`<div style="margin-top:8px;color:#b45309">⚠ 挂在离校池但状态为「在读」的学生 ${P.leaked.length} 人——请到学生档案更正其「在读状态」</div>`:""}
     ${P.missingIdc.length?`<div style="margin-top:8px;color:#b45309">⚠ 缺身份证号 ${P.missingIdc.length} 人（导出将留空，请先到名册补录）：${escA(P.missingIdc.slice(0,10).join("、"))}${P.missingIdc.length>10?" 等":""}</div>`:`<div class="muted" style="margin-top:4px">✅ 全员身份证号齐全</div>`}</div>`;
   };
   sel.onchange=refresh;refresh();
