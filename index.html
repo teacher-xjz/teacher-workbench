@@ -2025,6 +2025,40 @@ function settings(){const s=Object.assign({},DEF_SETTINGS,State.meta.settings||{
    只做写法归一：trim 去空白后精确匹配整名，正确名字一律不动；链式规则自动解析（≤3跳防环）。 */
 const DEFAULT_NAME_ALIAS={"颜娇":"颜姣","吴诗雨":"吴诗语","王伊柠":"王洢柠"};
 function aliasMap(){return Object.assign({},DEFAULT_NAME_ALIAS,(State.meta.settings||{}).nameAlias||{});}
+/* ===== v175：身份证校验（GB 11643：格式/生日/校验位） ===== */
+function validateIdcard(v){
+  const s=String(v||"").trim().toUpperCase();
+  if(!s)return{ok:false,reason:"为空"};
+  if(!/^\d{17}[\dX]$/.test(s))return{ok:false,reason:"格式错误（应为18位，末位数字或X）"};
+  const birth=s.slice(6,14);
+  const y=+birth.slice(0,4),mo=+birth.slice(4,6),dy=+birth.slice(6,8);
+  const dt=new Date(y,mo-1,dy);
+  if(dt.getFullYear()!==y||dt.getMonth()!==mo-1||dt.getDate()!==dy)return{ok:false,reason:"出生日期不存在（"+birth+"）"};
+  const nowD=new Date();
+  if(dt>nowD)return{ok:false,reason:"出生日期在未来"};
+  if(y<1990||y>2025)return{ok:false,reason:"出生年份异常（"+y+"）"};
+  const W=[7,9,10,5,8,4,2,1,6,3,7,9,10,5,8,4,2],CK="10X98765432";
+  let sum=0;for(let i=0;i<17;i++)sum+=Number(s[i])*W[i];
+  if(CK[sum%11]!==s[17])return{ok:false,reason:"校验位不符（末位应为"+CK[sum%11]+"）"};
+  return{ok:true,reason:""};
+}
+/* v175：档案改身份证 → 全库联动（名下异动台账旧证一并更新） */
+async function propagateStudentIdcard(name,oldIdc,newIdc){
+  const o=String(oldIdc||"").trim().toUpperCase(),n=String(newIdc||"").trim().toUpperCase();
+  if(!o||!n||o===n)return 0;
+  let cnt=0;
+  for(const t of State.data.transfers||[]){
+    if(String(t.idcard||"").trim().toUpperCase()===o){t.idcard=n;t._ut=Date.now();await putRec("transfers",t);cnt++;}
+  }
+  return cnt;
+}
+/* v175：身份证占用校验——返回占用者（姓名+班级）或 null */
+function idcardOccupant(idc,excludeName){
+  const v=String(idc||"").trim().toUpperCase();
+  if(!v)return null;
+  const hit=(State.data.students||[]).find(x=>String(x.idcard||"").trim().toUpperCase()===v&&String(x.name||"").trim()!==String(excludeName||"").trim());
+  return hit?(hit.name+"（"+(hit.cls||"?")+"班）"):null;
+}
 function normNameAlias(n){
   let s=String(n||"").replace(/\s+/g,"");if(!s)return s;
   const m=aliasMap();
@@ -2453,6 +2487,21 @@ function openCrudModal(btn){
     if(store==="students"){const t=[...document.querySelectorAll(".stuTagEdit:checked")].map(x=>x.value);obj.tags=t.join(",");}
     /* v97 名字纠错：学生名册手工录入/编辑时也按规则归一写法 */
     if(store==="students"&&obj.name)obj.name=normNameAlias(obj.name);
+    /* v175：身份证校验（档案保存时）+占用校验+改证全库联动 */
+    if(store==="students"){
+      const idcV=String(obj.idcard||"").trim();
+      if(idcV){
+        const vres=(typeof validateIdcard==="function")?validateIdcard(idcV):{ok:true};
+        if(!vres.ok){toast("身份证有误："+vres.reason+"（已按原值保留，请修正后重存）");obj.idcard=rec.idcard||"";}
+        const occ=(typeof idcardOccupant==="function")?idcardOccupant(idcV,obj.name):null;
+        if(occ){toast("⚠ 该身份证已被 "+occ+" 使用——请核对是否录错");obj.idcard=rec.idcard||"";}
+      }
+      /* v175：改证全库联动（旧证台账记录一并更新） */
+      if(typeof propagateStudentIdcard==="function"&&rec.idcard&&obj.idcard&&rec.idcard!==obj.idcard){
+        const n2=await propagateStudentIdcard(obj.name||rec.name,rec.idcard,obj.idcard);
+        if(n2)toast("身份证已变更，名下 "+n2+" 条异动台账同步更新");
+      }
+    }
     /* v165：档案改班级 → 自动追加异动台账（转班，时间精确到分钟）——新增学生/未变班不触发 */
     if(store==="students"&&id&&typeof autoTransferOnClsChange==="function"&&normClsNum(rec.cls)!==normClsNum(obj.cls)){
       await autoTransferOnClsChange(rec,obj);
@@ -5863,6 +5912,9 @@ ACTIONS.stuTotalTpl=()=>{
 };
 /* ---------- 导入核心：逐 sheet 解析+合并（可单测，grid=header:1 二维数组） ---------- */
 async function stuTotalApplySheet(grid,sheetName,rep){
+  /* v175：rep 字段规范化（外部调用者传入的 rep 可能没有新字段） */
+  rep.idcardErr=rep.idcardErr||[];
+  rep.idcDup=rep.idcDup||[];
   const rows=(grid||[]).filter(r=>(r||[]).some(c=>c!=null&&String(c).trim()!==""));
   const hi=rows.findIndex(r=>r.some(c=>String(c==null?"":c).trim()==="姓名"));
   if(hi<0)return;
@@ -5903,6 +5955,13 @@ async function stuTotalApplySheet(grid,sheetName,rep){
       if(["sid","kid","phone","fatherPhone","motherPhone","idcard"].includes(k))v=fixSci(v).replace(/\s+/g,"");
       if(v)rec[k]=v;
     });
+    /* v175：身份证校验（GB11643 四层）+占用检测 */
+    if(idc){
+      const vres=(typeof validateIdcard==="function")?validateIdcard(idc):{ok:true};
+      if(!vres.ok)rep.idcardErr.push(name+"（"+cls+"班）："+idc+" — "+vres.reason);
+      const occ=(typeof idcardOccupant==="function")?idcardOccupant(idc,name):null;
+      if(occ)rep.idcDup.push(name+"（"+cls+"班）的证与 "+occ+" 重复");
+    }
     /* 匹配：身份证优先 → 姓名+班级 → 全年级唯一姓名；同名多人都认不准 → 歧义名单 */
     let ex=null;
     if(idc)ex=State.data.students.find(s=>String(s.idcard||"").trim().toUpperCase()===idc.toUpperCase());
@@ -5932,7 +5991,7 @@ ACTIONS.stuTotalImport=()=>{
     const file=f.files[0];if(!file)return;
     try{
       const wb=XLSX.read(await file.arrayBuffer(),{type:"array"});
-      const rep={added:0,updated:0,tagged:0,misses:[],ambig:[],autoAdded:[],sheets:0,skipped:0};
+      const rep={added:0,updated:0,tagged:0,misses:[],ambig:[],autoAdded:[],sheets:0,skipped:0,idcardErr:[],idcDup:[]};
       for(const sn of wb.SheetNames){
         if(/填写说明|说明/.test(sn))continue;
         const grid=XLSX.utils.sheet_to_json(wb.Sheets[sn],{header:1,raw:true,defval:""});
@@ -5945,10 +6004,12 @@ ACTIONS.stuTotalImport=()=>{
       const nRows=rep.added+rep.updated+rep.misses.length+rep.ambig.length;
       const stale=rep.sheets&&nRows&&rep.misses.length+rep.ambig.length>nRows*0.5;
       const staleTip=stale?`<div class="notice" style="border-left:4px solid #f97316;background:#fff7ed;margin-top:8px"><b>⚠️ 本机名册可能未同步到最新</b>：未匹配比例超过一半，大概率是这台设备/浏览器还没同步好。请先到「同步与备份」点「立即检查云端更新」后重新导入（文件不用改）。</div>`:"";
-      const bad=rep.misses.length||rep.ambig.length||rep.skipped;
+      const bad=rep.misses.length||rep.ambig.length||rep.skipped||rep.idcardErr.length||rep.idcDup.length;
       const badHtml=bad?`<div class="twrap" style="margin-top:8px;max-height:220px;overflow:auto"><table class="tb"><thead><tr><th>问题</th><th>明细</th></tr></thead><tbody>
         ${rep.misses.map(m=>`<tr><td>未匹配</td><td>${escA(m.name)}（${escA(m.why||"名册无此人且认不出班级")}）</td></tr>`).join("")}
         ${rep.ambig.map(n=>`<tr><td>同名歧义</td><td>${escA(n)} 全年级有多人同名，请补身份证号</td></tr>`).join("")}
+        ${rep.idcardErr.map(e=>`<tr><td>证号有误</td><td>${escA(e)}</td></tr>`).join("")}
+        ${rep.idcDup.map(e=>`<tr><td>证号重复</td><td>${escA(e)}</td></tr>`).join("")}
         ${rep.skipped?`<tr><td>跳过 sheet</td><td>${rep.skipped} 个（没有「姓名」表头，非总表格式）</td></tr>`:""}
       </tbody></table></div>`:"";
       if(bad){
@@ -9588,11 +9649,18 @@ function normClsNum(s){
 /* 名单快照：date 当天应考名单（时间线回放；反复调班自动算对） */
 /* v165：档案改班级 → 自动追加异动台账（类型=转班，时间精确到分钟） */
 function aiNowHM(){const d=new Date();return String(d.getHours()).padStart(2,"0")+":"+String(d.getMinutes()).padStart(2,"0");}
+/* v175：按姓名+班级取身份证（重名消歧） */
+function idcardOfNameCls(name,cls){
+  const pN=clsNumStrict(cls);
+  const same=(State.data.students||[]).filter(x=>String(x.name||"").trim()===String(name||"").trim());
+  const hit=pN!=null?same.find(x=>clsNumStrict(x.cls)===pN):null;
+  return String((hit||same[0]||{}).idcard||"").trim();
+}
 async function autoTransferOnClsChange(rec,obj){
   try{
     const oldC=normClsNum(rec&&rec.cls),newC=normClsNum(obj&&obj.cls);
     if(oldC==null||newC==null||oldC===newC)return false;
-    const t={id:uid(),name:obj.name||rec.name||"",idcard:(typeof idcardOfName==="function")?idcardOfName(obj.name||rec.name||""):"",
+    const t={id:uid(),name:obj.name||rec.name||"",idcard:(typeof idcardOfName==="function")?idcardOfNameCls(obj.name||rec.name||"",obj.cls||rec.cls):"",
       type:"cls_move",date:todayStr(),time:aiNowHM(),
       cls:String(rec.cls||""),from:String(rec.cls||""),to:String(obj.cls||""),
       reason:"自动记录（档案改班级）",_ut:Date.now()};
@@ -9609,7 +9677,7 @@ async function autoTransferOnStatusChange(rec,obj){
     if(oldSt===newSt)return false;
     const act=STATUS_ACTION_MAP[newSt];
     if(!act)return false;
-    const t={id:uid(),name:obj.name||rec.name||"",idcard:(typeof idcardOfName==="function")?idcardOfName(obj.name||rec.name||""):"",
+    const t={id:uid(),name:obj.name||rec.name||"",idcard:(typeof idcardOfName==="function")?idcardOfNameCls(obj.name||rec.name||"",obj.cls||rec.cls):"",
       type:act,date:todayStr(),time:aiNowHM(),
       cls:String((rec&&rec.cls)||obj.cls||""),from:oldSt==="在读"?String(rec.cls||""):oldSt,
       to:newSt==="在读"?String(obj.cls||""):newSt,
@@ -9632,6 +9700,9 @@ function trHealthScan(){
   stus.forEach(s=>{
     const idc=String(s.idcard||"").trim();
     if(!idc)return;
+    const vres=(typeof validateIdcard==="function")?validateIdcard(idc):{ok:true};
+    if(!vres.ok)out.push({name:String(s.name||"").trim(),cls:String(s.cls||""),db:stDb(s),replay:"—",
+      reason:"⚠ 身份证"+vres.reason+"（请核对修正）",last:"—"});
     if(idSeen[idc])out.push({name:String(s.name||"").trim(),cls:String(s.cls||""),db:stDb(s),replay:"—",
       reason:"⚠ 身份证重复录入（与「"+idSeen[idc]+"」同证）：请删除多余记录",last:"—"});
     else idSeen[idc]=String(s.name||"").trim();
@@ -10068,7 +10139,7 @@ function buildRosterExport(date){
       if(String(r.name||"").trim()===name&&r.lang)lang=r.lang;}));
     return lang;};
   const rows=sorted.map(p=>{
-    const idc=idcardOfName(p.name);
+    const idc=(typeof idcardOfNameCls==="function")?idcardOfNameCls(p.name,p.clsNow):idcardOfName(p.name);
     const combo=subjCombo(normClsNum(p.clsNow));
     return[school,"",normClsNum(p.clsNow)||"",p.name||"",idc,"","",
       combo[0],combo[1],combo[2],langOf(p.name)];
