@@ -1937,7 +1937,7 @@ var XLSX={};function make_xlsx_lib(a){a.version="0.18.5",a.style_version="1.2.0"
 </script>
 <script>
 "use strict";
-window.APP_VERSION="v171";
+window.APP_VERSION="v172";
 "use strict";
 /* ================= 工具 ================= */
 /* 版本号：由 build.py 注入 window.APP_VERSION，显示在顶栏标题下方 */
@@ -2456,6 +2456,10 @@ function openCrudModal(btn){
     /* v165：档案改班级 → 自动追加异动台账（转班，时间精确到分钟）——新增学生/未变班不触发 */
     if(store==="students"&&id&&typeof autoTransferOnClsChange==="function"&&normClsNum(rec.cls)!==normClsNum(obj.cls)){
       await autoTransferOnClsChange(rec,obj);
+    }
+    /* v172：档案改"在读状态" → 自动追加异动台账（状态↔动作反向映射，与班级自动异动对称） */
+    if(store==="students"&&id&&typeof autoTransferOnStatusChange==="function"){
+      await autoTransferOnStatusChange(rec,obj);
     }
     /* v111：改名=全库联动（历次成绩行/异动/值日/沟通记录一并更名 + 自动登记纠错规则） */
     if(store==="students"&&id&&rec.name&&obj.name&&obj.name!==rec.name){
@@ -9517,13 +9521,19 @@ function rankXlsx(exam,scopeCls,N){
    校内：转班；学业状态：休学→复学闭环；其他：兜底。
    四个象限（学籍在我校×人在我校 / 学籍在我校×人在外校 / 学籍在他校×人在我校 / 学籍终止）全覆盖。 */
 const TRANSFER_TYPES=[
-  ["transfer_in","学籍转入"],["in_borrow","借读转入"],
+  ["transfer_in","学籍转入"],["in_borrow","借读转入"],["auditing","旁听"],
   ["cls_move","转班"],
   ["transfer_out","学籍转出"],["out_borrow","借读外校"],["quit","退学"],
   ["suspend","休学"],["resume","复学"],
   ["other","其他"],
 ];
 const TRANSFER_LABEL={};TRANSFER_TYPES.forEach(t=>TRANSFER_LABEL[t[0]]=t[1]);
+/* v172（重新落地 v170 丢失代码）：异动动作 → 档案在读状态 官方映射（null=不改状态）；异动台账是状态唯一事实源 */
+const TRANSFER_STATUS_MAP={
+  transfer_in:"在读",in_borrow:"借读生",auditing:"旁听",cls_move:"在读",
+  transfer_out:"已离校",out_borrow:"借读外校",quit:"已离校",
+  suspend:"休学",resume:"在读",other:null
+};
 /* 应考名单池：考试库 rows 并集（含缺考）∪ 名册；缺考=该生在某场考试有行但无任何成绩 */
 function rosterPool(){
   /* v171：key=姓名+班级（同名不同人各归各条目，修复重名学生被池合并导致的名单缺人/串班） */
@@ -9593,6 +9603,69 @@ async function autoTransferOnClsChange(rec,obj){
     return true;
   }catch(e){return false;}
 }
+/* v172：档案改"在读状态" → 自动追加异动台账（状态↔动作反向映射；在读→复学） */
+const STATUS_ACTION_MAP={"在读":"resume","休学":"suspend","已离校":"quit","借读生":"in_borrow","借读外校":"out_borrow","旁听":"auditing"};
+async function autoTransferOnStatusChange(rec,obj){
+  try{
+    const oldSt=String((rec&&rec.status)||"在读").trim(),newSt=String((obj&&obj.status)||"在读").trim();
+    if(oldSt===newSt)return false;
+    const act=STATUS_ACTION_MAP[newSt];
+    if(!act)return false;
+    const t={id:uid(),name:obj.name||rec.name||"",type:act,date:todayStr(),time:aiNowHM(),
+      cls:String((rec&&rec.cls)||obj.cls||""),from:oldSt==="在读"?String(rec.cls||""):oldSt,
+      to:newSt==="在读"?String(obj.cls||""):newSt,
+      reason:"自动记录（档案改状态："+oldSt+"→"+newSt+"）",_ut:Date.now()};
+    (State.data.transfers=State.data.transfers||[]).push(t);
+    await putRec("transfers",t);
+    return true;
+  }catch(e){return false;}
+}
+/* ===== v172：异动数据体检——扫描"回放状态≠档案状态"断链学生，一键补录 ===== */
+function trHealthScan(){
+  const stus=(State.data.students||[]).filter(s=>String(s.name||"").trim());
+  const snap=rosterAt(todayStr());
+  const byKey={};
+  snap.forEach(p=>{byKey[p.name+"|"+String(p.cls||"")]=p;});
+  const out=[];
+  stus.forEach(s=>{
+    const nm=String(s.name||"").trim();
+    const st=String(s.status||"").trim()||"在读";
+    const p=byKey[nm+"|"+String(s.cls||"")]||byKey[nm+"|"+String(s.clsNow!=null?s.clsNow:"")];
+    if(!p)return;
+    const replay=String(p.status||"").trim();
+    if(replay!==st){
+      const mytr=(State.data.transfers||[]).filter(t=>t.name===nm)
+        .sort((a,b)=>String(b.date||"").localeCompare(String(a.date||"")))[0];
+      out.push({name:nm,cls:String(s.cls||""),db:st,replay,reason:replay==="在读"&&p.inPool?"有异动记录但档案状态未跟":"档案直改后台账无对应记录",
+        last:mytr?((mytr.date||"")+(mytr.time?" "+mytr.time:"")+" "+(TRANSFER_LABEL[mytr.type]||mytr.type)):"无"});
+    }
+  });
+  return out;
+}
+ACTIONS.trHealthOpen=()=>{
+  const list=trHealthScan();
+  const rows=list.map((x,i)=>`<tr><td style="border:1px solid #cbd5e1;padding:3px 6px">${i+1}</td><td style="border:1px solid #cbd5e1;padding:3px 6px">${escA(x.name)}</td><td style="border:1px solid #cbd5e1;padding:3px 6px">${escA(x.cls)}班</td><td style="border:1px solid #cbd5e1;padding:3px 6px">${escA(x.db)}</td><td style="border:1px solid #cbd5e1;padding:3px 6px;color:#b45309">${escA(x.replay)}</td><td style="border:1px solid #cbd5e1;padding:3px 6px;font-size:11px">${escA(x.reason)}｜最近台账：${escA(x.last)}</td></tr>`).join("");
+  const body=`<div class="notice blue">体检原理：学生档案「在读状态」应与异动台账回放结果一致——不一致=台账断链（通常是直接在档案改了状态/班级，或台账缺记录）。一键补录会为每名学生按档案状态生成一条异动记录（时间=现在，事由标「自动补录（数据体检）」），补完后台账回放与档案完全一致。</div>
+  ${list.length?`<div style="max-height:300px;overflow-y:auto"><table style="border-collapse:collapse;width:100%;font-size:12px">
+  <tr><td style="border:1px solid #cbd5e1;background:#f1f5f9;padding:3px 6px;font-weight:600">#</td><td style="border:1px solid #cbd5e1;background:#f1f5f9;padding:3px 6px;font-weight:600">姓名</td><td style="border:1px solid #cbd5e1;background:#f1f5f9;padding:3px 6px;font-weight:600">班级</td><td style="border:1px solid #cbd5e1;background:#f1f5f9;padding:3px 6px;font-weight:600">档案状态</td><td style="border:1px solid #cbd5e1;background:#f1f5f9;padding:3px 6px;font-weight:600">台账回放</td><td style="border:1px solid #cbd5e1;background:#f1f5f9;padding:3px 6px;font-weight:600">诊断</td></tr>${rows}</table></div>
+  <div class="flex" style="margin-top:8px"><button class="btn primary" id="trHealthFix">🩹 一键补录 ${list.length} 条</button></div>`
+  :`<div class="notice" style="border-left:3px solid #16a34a;background:#ecfdf5">✅ 无断链——所有学生档案状态与异动台账一致。</div>`}`;
+  openModal("🩺 异动数据体检",body,`<button class="btn" data-act="closeModal">关闭</button>`);
+  const fix=document.getElementById("trHealthFix");
+  if(fix)fix.onclick=async()=>{
+    fix.disabled=true;
+    const scan=trHealthScan();
+    let n=0;
+    for(const x of scan){
+      const s=(State.data.students||[]).find(v=>String(v.name||"").trim()===x.name&&String(v.cls||"")===x.cls);
+      if(!s)continue;
+      const obj=Object.assign({},s);
+      if(await autoTransferOnStatusChange({},obj)){n++;}
+    }
+    closeModal();render();
+    toast(`体检完成：已自动补录 ${n} 条异动记录（台账与档案现已一致）`);
+  };
+};
 /* v171：严格班号解析（非班号字符串一律 null——链引擎不能被"休学/巴中三中"等去向文本污染） */
 function clsNumStrict(v){
   const t=String(v||"").trim();
@@ -9687,6 +9760,7 @@ function jwTransfer(){
     <input class="searchbox" placeholder="搜索姓名/原因…" value="${escA(State.trQ||"")}" id="trSearch" style="max-width:160px">
     <button class="btn" data-act="rosterExport" title="按异动台账回放到基准日期（默认今天），导出下次考试参考名单，姓名/班级/身份证号三列">⬇️ 导出应考名单</button>
     <button class="btn primary" data-act="transferLogExport" title="导出全部异动台账（发生时间精确到分钟，带表格线可打印）">📊 导出台账</button>
+    <button class="btn" data-act="trHealthOpen" title="扫描档案状态与台账回放不一致的学生，一键补录">🩺 数据体检</button>
     <button class="btn primary" data-act="transferNew">＋ 新增异动</button></h3>
     <div class="notice blue"><b>状态总览（按每生最新记录推导，共 ${pool.length} 人）：</b>${stHtml||"暂无异动记录，全部在读"}</div>
     ${trace?`<div class="notice blue"><b>📜 历史追溯：${escA(trace)}</b>（按时间正序，共 ${list.length} 条）<span class="spacer"></span><button class="btn sm" data-act="transferBack">↩ 退出追溯</button></div>`:""}
@@ -9777,6 +9851,7 @@ function transferForm(rec){
     if(t==="cls_move"){from=clsTxt;to="";}
     else if(t==="transfer_in"){from="外校";to=clsTxt;}
     else if(t==="in_borrow"){from="外校";to="我校（借读）";}
+    else if(t==="auditing"){from=clsTxt||"本校";to="旁听";}
     else if(t==="out_borrow"){from="我校";to="外校（借读）";}
     else if(t==="transfer_out"){from=clsTxt;to="";}
     else if(t==="suspend"){from=clsTxt;to="休学";}
@@ -9814,8 +9889,10 @@ function transferForm(rec){
   q.oninput=renderList;
   /* 回车选第一个：输入法选字回车（isComposing/229）不算，避免打中文时误选学生 */
   q.onkeydown=e=>{if(e.isComposing||e.keyCode===229)return;if(e.key==="Enter"){e.preventDefault();const first=list.querySelector(".stu-hit");if(first)first.click();}};
-  $("#trType").onchange=fill;
-  showCard();
+  const statusHint=()=>{const t=$("#trType")?$("#trType").value:"";const m=TRANSFER_STATUS_MAP[t];
+    const el=$("#trStatusHint");if(el)el.innerHTML=m?`该类型将把档案「在读状态」自动同步为：<b>${m}</b>`:"该类型不改变档案「在读状态」";};
+  $("#trType").onchange=()=>{fill();statusHint();};
+  showCard();statusHint();
   $("#trSave").onclick=async()=>{
     if(!selName)return toast("请先搜索并点选学生");
     const name=selName,type=$("#trType").value,date=$("#trDate").value,time=($("#trTime")||{}).value||aiNowHM();
@@ -9826,16 +9903,16 @@ function transferForm(rec){
       from:$("#trFrom").value.trim(),to:$("#trTo").value.trim(),
       reason:$("#trReason").value.trim(),note:$("#trNote").value.trim()};
     await putRec("transfers",obj);
-    /* v91：复学时若名册状态还是已离校/离班，提示同步改名册状态，避免两处显示打架 */
+    /* v172（重新落地 v170）：异动保存 → 档案在读状态按官方映射全自动同步（cls_move 除外——转班不改状态） */
     const stu=(State.data.students||[]).find(s=>String(s.name||"").trim()===name);
-    if(type==="resume"&&stu&&["已离校","离班","休学"].includes(String(stu.status||"").trim())){
-      if(confirm(`${name} 的名册「在校状态」目前是「${stu.status}」，是否同步改为「在读」？\n（建议改：名册状态与异动台账保持一致，异动台账本身已能正确回放）`)){
-        stu.status="在读";stu._ut=Date.now();await putRec("students",stu);
-        toast("异动已保存，名册状态已同步为在读");
-      }
+    const mapped=TRANSFER_STATUS_MAP[type];
+    let synced="";
+    if(stu&&mapped&&String(stu.status||"").trim()!==mapped&&type!=="cls_move"){
+      stu.status=mapped;stu._ut=Date.now();await putRec("students",stu);
+      synced="，档案状态已同步为「"+mapped+"」";
     }
     closeModal();render();
-    toast(isEdit?"异动记录已更新":"异动记录已添加（自动跨设备同步）");
+    toast((isEdit?"异动记录已更新":"异动记录已添加（自动跨设备同步）")+synced);
   };
 }
 ACTIONS.transferNew=()=>transferForm(null);
