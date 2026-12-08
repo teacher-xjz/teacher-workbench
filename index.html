@@ -4935,10 +4935,7 @@ function profileCard(st){
       <div style="background:#f8fafc;border-radius:8px;padding:6px 10px;font-size:12.5px;display:flex;align-items:center;gap:6px"><span style="color:#64748b;font-size:11px">父亲</span><b style="font-weight:400">${esc(st.father||"—")}</b><b class="ctr-mask" data-act="maskToggle" data-mid="${maskReg("tel",st.fatherPhone)}" style="cursor:pointer;border-bottom:1px dashed #cbd5e1;font-weight:400">${esc(maskTel(st.fatherPhone))}</b></div>
       <div style="background:#f8fafc;border-radius:8px;padding:6px 10px;font-size:12.5px;display:flex;align-items:center;gap:6px"><span style="color:#64748b;font-size:11px">母亲</span><b style="font-weight:400">${esc(st.mother||"—")}</b><b class="ctr-mask" data-act="maskToggle" data-mid="${maskReg("tel",st.motherPhone)}" style="cursor:pointer;border-bottom:1px dashed #cbd5e1;font-weight:400">${esc(maskTel(st.motherPhone))}</b></div>
     </div>
-    ${mytr.length?`<div style="margin:10px 0;background:#fffbeb;border:1px solid #fde68a;border-radius:8px;padding:8px 12px">
-      <div style="font-size:12px;font-weight:600;color:#92400e;margin-bottom:4px">📌 异动轨迹（${mytr.length} 条）</div>
-      ${mytr.map(t=>`<div style="font-size:12.5px;line-height:1.9;color:#78350f">• ${escA(t.date||"")}${t.time?" "+escA(t.time):""} — <b>${escA((typeof TRANSFER_LABEL!=="undefined"&&TRANSFER_LABEL[t.type])||t.type||"")}</b>${(t.from||t.to)?`（${escA(t.from||t.cls||"—")} → ${escA(t.to||"—")}）`:""}${t.reason?" · "+escA(t.reason):""}${t.note?" · "+escA(t.note):""}</div>`).join("")}
-    </div>`:""}
+    ${(typeof trFlowHtml==="function")?trFlowHtml(st.name,st.cls,st.idcard,status):""}
     ${cols.length?`<div style="overflow-x:hidden"><table style="width:100%;border-collapse:collapse;table-layout:fixed;font-size:12.5px">
       <colgroup><col style="width:76px">${cols.map(()=>`<col style="width:40px">`).join("")}<col style="width:44px"><col style="width:44px"><col style="width:62px"><col style="width:62px"><col style="width:56px"><col style="width:34px"></colgroup>
       <thead><tr><th style="text-align:left;font-weight:500;color:#64748b;padding:4px;border-bottom:1px solid #e2e8f0">考试</th>${cols.map(c=>`<th style="font-weight:500;color:#64748b;padding:4px;border-bottom:1px solid #e2e8f0">${esc(c)}</th>`).join("")}<th style="font-weight:500;color:#64748b;padding:4px;border-bottom:1px solid #e2e8f0">总分</th><th style="font-weight:500;color:#64748b;padding:4px;border-bottom:1px solid #e2e8f0">语数外</th><th style="font-weight:500;color:#64748b;padding:4px;border-bottom:1px solid #e2e8f0">年级名次</th><th style="font-weight:500;color:#64748b;padding:4px;border-bottom:1px solid #e2e8f0">方向名次</th><th style="font-weight:500;color:#64748b;padding:4px;border-bottom:1px solid #e2e8f0">班级名次</th><th style="font-weight:500;color:#64748b;padding:4px;border-bottom:1px solid #e2e8f0">趋势</th></tr></thead>
@@ -9777,7 +9774,7 @@ function jwTransfer(){
   if(fCls)list=list.filter(r=>String(r.cls||"")===fCls);
   if(q)list=list.filter(r=>[r.name,r.from,r.to,r.reason,r.note,r.date].some(v=>String(v||"").toLowerCase().includes(q)));
   const typeOpts=`<option value="">全部类型</option>${TRANSFER_TYPES.map(t=>`<option value="${t[0]}"${fType===t[0]?" selected":""}>${t[1]}</option>`).join("")}`;
-  return `<div class="card"><h3>🔀 学生异动记录<span class="sub">台账只追加不改历史 · 考试名单按时间线回放（rosterAt）</span><span class="spacer"></span>
+  return `<div class="card"><h3 style="display:flex;flex-wrap:wrap;gap:6px">🔀 学生异动记录<span class="sub" style="flex-basis:100%">台账只追加不改历史 · 考试名单按时间线回放（rosterAt）</span>
     <select class="searchbox" id="trTypeSel" style="max-width:150px">${typeOpts}</select>
     <select class="searchbox" id="trClsSel" style="max-width:100px"><option value="">全部班级</option>${clss.map(c=>`<option value="${escA(c)}"${fCls===c?" selected":""}>${escA(c)}班</option>`).join("")}</select>
     <input class="searchbox" placeholder="搜索姓名/原因…" value="${escA(State.trQ||"")}" id="trSearch" style="max-width:160px">
@@ -9813,6 +9810,55 @@ jwTransfer.after=()=>{
   }
 }
 /* ---------- 学生资料卡：搜索选中后展示，确认是本人再标记异动 ---------- */
+/* ===== v174：流转轨迹——起点+异动节点+沿途考试+现状，身份证锚定 ===== */
+function trFlowPath(name,cls,idcard){
+  const myId=String(idcard||"").trim();
+  const all=(State.data.transfers||[]).filter(t=>t.name===name);
+  /* 归属：idcard 精确优先；无 idcard 记录按链尾归属（链尾=本条目班）；唯一记录兜底 */
+  let mine=all.filter(t=>myId&&String(t.idcard||"").trim()===myId);
+  if(!mine.length){
+    const pN=clsNumStrict(cls);
+    const sameStudents=(State.data.students||[]).filter(x=>String(x.name||"").trim()===name);
+    const ch=trChains().filter(c=>c.nm===name).find(c=>c.tail!=null&&pN!=null&&c.tail===pN);
+    mine=ch?ch.items:(all.length===1&&sameStudents.length===1?all:[]);
+  }
+  mine=mine.slice().sort((a,b)=>String(a.date||"").localeCompare(String(b.date||""))||String(a.time||"").localeCompare(String(b.time||""))||(a._ut||0)-(b._ut||0));
+  /* 起点班：首条异动的原班；无异动则名册班 */
+  const startCls=mine.length?clsNumStrict(mine[0].cls||mine[0].from):(clsNumStrict(cls)||null);
+  /* 沿途考试（该姓名全部考试行——按日期排，标注当时班级） */
+  const exs=[];
+  (State.data.exams||[]).forEach(e=>(e.rows||[]).forEach(r=>{
+    if(String(r.name||"").trim()===name)exs.push({date:String(e.date||""),ename:e.name||"",cls:clsNumStrict(r.cls),total:r.total});
+  }));
+  exs.sort((a,b)=>a.date.localeCompare(b.date));
+  /* 合并时间线：异动+考试 */
+  const nodes=[];
+  mine.forEach(t=>nodes.push({kind:"tr",date:String(t.date||""),time:t.time||"",label:`${TRANSFER_LABEL[t.type]||t.type}：${t.from||t.cls||"—"} → ${t.to||"—"}`,detail:t.reason||t.note||""}));
+  exs.forEach(x=>nodes.push({kind:"exam",date:x.date,label:`${x.ename}（${x.cls}班）考试`,detail:x.total!=null?`总分 ${x.total}`:""}));
+  nodes.sort((a,b)=>String(a.date).localeCompare(String(b.date))||String(a.time||"").localeCompare(String(b.time||"")));
+  return{startCls:startCls,nodes:nodes};
+}
+function trFlowHtml(name,cls,idcard,curStatus){
+  const fp=trFlowPath(name,cls,idcard);
+  if(!fp.nodes.length)return "";
+  const cur=(typeof rosterAt==="function")?(rosterAt(todayStr()).find(p=>p.name===name)||{}):{};
+  const curCls=cur.clsNow!=null?cur.clsNow:cls;
+  const startTxt=fp.startCls!=null?fp.startCls+"班":"—";
+  const line=fp.nodes.map(n=>{
+    const isTr=n.kind==="tr";
+    const dot=isTr?"background:#DC2626;border:2px solid #fff":"background:#3B82F6;border:2px solid #fff";
+    return `<div style="position:relative;margin-bottom:10px;padding-left:2px">
+      <div style="position:absolute;left:-24px;top:3px;width:12px;height:12px;border-radius:50%;${dot}"></div>
+      <div style="font-weight:600;font-size:12.5px;${isTr?"color:#B91C1C":"color:#1D4ED8"}">${escA(n.date)}${n.time?" "+escA(n.time):""} · ${escA(n.label)}</div>
+      ${n.detail?`<div style="font-size:11.5px;color:var(--color-text-secondary,#64748b)">${escA(n.detail)}</div>`:""}
+    </div>`;
+  }).join("");
+  return `<div style="margin:10px 0;background:#eff6ff;border:1px solid #bfdbfe;border-radius:8px;padding:8px 12px">
+    <div style="font-size:12px;font-weight:600;color:#1D4ED8;margin-bottom:6px">🧭 流转轨迹（起点 ${escA(startTxt)} → 当前 ${escA(curCls!=null?curCls+"班":"—")} · ${escA(curStatus||"在读")}）</div>
+    <div style="border-left:2.5px solid #3B82F6;margin-left:10px;padding-left:14px;position:relative">${line}</div>
+    <div style="font-size:11px;color:var(--color-text-tertiary,#94a3b8);margin-top:4px">🔵 考试 · 🔴 异动 · 按时间排序</div>
+  </div>`;
+}
 function transferStuCard(name){
   const p=rosterPool().find(x=>x.name===name);
   if(!p)return "";
@@ -9834,7 +9880,8 @@ function transferStuCard(name){
       ${kv("电话",s.phone)}${kv("父亲",s.father)}${kv("父电话",s.fatherPhone)}
       ${kv("母亲",s.mother)}${kv("母电话",s.motherPhone)}
       ${kv("家庭住址",s.address)}${kv("身份证",s.idcard)}${kv("备注",s.note)}
-    </div></div>`;
+    </div>
+    ${(typeof trFlowHtml==="function")?trFlowHtml(name,p.cls,s.idcard,transferStatus(name)):""}</div>`;
 }
 /* ---------- 新增/编辑弹窗 ---------- */
 function transferForm(rec){
@@ -10159,6 +10206,36 @@ ACTIONS.transferLogExport=()=>{
     }
   }
   XLSX.utils.book_append_sheet(wb,ws,"异动台账");
+  /* v174：流转汇总 sheet——每名有异动学生一行：姓名|起点班|流转过程|当前状态 */
+  const flowRows=[];
+  trChains().forEach(ch=>{
+    if(!ch.items.length)return;
+    const nm=ch.nm;
+    const start=ch.firstCls!=null?ch.firstCls+"班":"—";
+    const seq=ch.items.map(t=>`${t.from||t.cls||"—"}班→${t.to||t.type==="quit"?"已退学":t.type==="suspend"?"休学":t.to||"—"}`).join(" → ");
+    const stu=(State.data.students||[]).find(x=>String(x.name||"").trim()===nm&&clsNumStrict(x.cls)===ch.tail)
+      ||(State.data.students||[]).find(x=>String(x.name||"").trim()===nm&&ch.items.some(t=>String(t.idcard||"").trim()===String(x.idcard||"").trim()&&x.idcard));
+    const cur=stu?String(stu.status||"").trim()||"在读":"—";
+    flowRows.push([nm,start,seq,cur]);
+  });
+  if(flowRows.length){
+    const fh=["姓名","起点班","流转过程","当前状态"];
+    const wsF=XLSX.utils.aoa_to_sheet([["学生流转汇总（有异动记录的学生）"],[fh],...flowRows]);
+    wsF["!cols"]=[{wch:10},{wch:9},{wch:44},{wch:10}];
+    wsF["!rows"]=[{hpt:24},{hpt:20}];
+    wsF["!merges"]=[{s:{r:0,c:0},e:{r:0,c:fh.length-1}}];
+    if(wsF["!ref"]){
+      const rgF=XLSX.utils.decode_range(wsF["!ref"]);
+      for(let R=rgF.s.r;R<=rgF.e.r;R++)for(let C=rgF.s.c;C<=rgF.e.c;C++){
+        const addr=XLSX.utils.encode_cell({r:R,c:C});const cell=wsF[addr];if(!cell)continue;
+        const stl={border:{top:{style:"thin"},bottom:{style:"thin"},left:{style:"thin"},right:{style:"thin"}},alignment:{vertical:"center"}};
+        if(R===0){stl.font={bold:true,sz:13};stl.alignment=Object.assign(stl.alignment,{horizontal:"center"});}
+        else if(R===1){stl.font={bold:true};stl.fill={fgColor:{rgb:"EFEFEF"}};stl.alignment=Object.assign(stl.alignment,{horizontal:"center"});}
+        cell.s=stl;
+      }
+    }
+    XLSX.utils.book_append_sheet(wb,wsF,"流转汇总");
+  }
   XLSX.writeFile(wb,"学生异动台账_截至"+todayStr()+".xlsx");
   toast("已导出异动台账 "+list.length+" 条（带表格线，A4 纵向直接可打）");
 };
