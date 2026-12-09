@@ -4918,7 +4918,10 @@ function profileRowsOf(st){
   const out=[];const dirCount={"物理":0,"历史":0};
   examsSorted().forEach(exam=>{
     computeExam(exam);
-    const row=exam.rows.find(r=>r.name===st.name&&(!st.cls||String(r.cls)===String(st.cls)));
+    /* v175 成绩跟人（身份证锚定）：证号精确 → 同名唯一 → 同班 → 同名任一行（转班学生历史成绩行班级=旧班，也属于他） */
+    const sameRows=exam.rows.filter(r=>r.name===st.name);
+    const row=sameRows.find(r=>st.idcard&&String(r.idcard||"").trim()===String(st.idcard||"").trim())
+      ||(sameRows.length===1?sameRows[0]:sameRows.find(r=>String(r.cls||"")===String(st.cls||""))||sameRows[0]);
     if(!row)return;
     if(!isRefExam(exam)){const d=rowDir(row);if(d)dirCount[d]++;}
     out.push({exam,row,date:String(exam.date||"")});
