@@ -1937,7 +1937,7 @@ var XLSX={};function make_xlsx_lib(a){a.version="0.18.5",a.style_version="1.2.0"
 </script>
 <script>
 "use strict";
-window.APP_VERSION="v176";
+window.APP_VERSION="v177";
 "use strict";
 /* ================= 工具 ================= */
 /* 版本号：由 build.py 注入 window.APP_VERSION，显示在顶栏标题下方 */
@@ -4631,6 +4631,20 @@ function clsScoreView(){
     </div>
   </div>
   </details>`;
+  })()}
+  ${(() => { /* v177：临界生名单常显区块——原名单只在卡片悬浮提示里（手机看不到/桌面不直观），现与"优秀线与前N名"同款常显 */
+    const critTable=(arr,kind,band)=>{
+      const rowsT=arr.map(r=>{const d=rowDir(r);const ln=totalLine(exam,d,kind);return{r,ln,df:r.total-ln};}).sort((a,b)=>b.r.total-a.r.total);
+      const kindTxt=kind==="pass"?"本科":"特控";
+      return `<div><h3 style="font-size:14px;margin-bottom:8px">${kindTxt}临界<span class="sub">${arr.length} 人 · 浮动${esc(band)} · 按学生各自方向线</span></h3>
+      ${arr.length?`<div class="twrap" style="max-height:260px;overflow-y:auto"><table class="tb"><thead><tr><th>姓名</th><th class="ctr">方向</th><th class="ctr">总分</th><th class="ctr">${kindTxt}线</th><th class="ctr">距线</th></tr></thead><tbody>
+        ${rowsT.map(x=>`<tr><td><b>${esc(x.r.name)}</b></td><td class="ctr">${esc(rowDir(x.r)||"—")}</td><td class="ctr"><b>${fmtN(x.r.total,1)}</b></td><td class="ctr">${fmtN(x.ln,0)}</td><td class="ctr" style="color:${x.df>=0?"#10b981":"#f97316"}">${x.df>=0?"线+"+fmtN(x.df,0):"线-"+fmtN(-x.df,0)}</td></tr>`).join("")}
+        </tbody></table></div><div class="muted" style="margin-top:4px">临界口径：总分距${kindTxt}线 ${esc(band)} 分内（区间可在「设置 → 成绩统计口径」改；悬浮卡片仍可快速看前几人）</div>`
+      :`<div class="empty">本班暂无${kindTxt}临界生</div>`}</div>`;
+    };
+    if(!critRows.length&&!critT.length)return "";
+    return `<details open class="lnsec" style="margin-top:10px"><summary>🎯 临界生名单 · ${esc(clsLabel(viewCls))} · 本科临界 ${critRows.length} 人 / 特控临界 ${critT.length} 人（可收起）</summary>
+    <div class="grid2">${critTable(critRows,"pass",critBenBand)}${critTable(critT,"exc",critExcBand)}</div></details>`;
   })()}
   ${cmpCls.length?bzrCompareSection(exam,ce,viewCls,cmpCls,myCls):""}
   <details open class="lnsec" style="margin-top:10px"><summary>📊 各科对比：班级均分 vs 年级均分（可收起）</summary>
