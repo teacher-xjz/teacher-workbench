@@ -10205,10 +10205,13 @@ function buildRosterExport(date){
   const _langMap={};
   (State.data.exams||[]).slice().sort((a,b)=>String(b.date||"").localeCompare(String(a.date||""))).forEach(e=>(e.rows||[]).forEach(r=>{
     const nm=String(r.name||"").trim();if(nm&&r.lang)_langMap[nm]=r.lang;}));
-  /* v178：外语科目取值链——①名册标签含「日语」（学生现状，改动即改即生效）②最近考试行 lang（历史标注兜底）③英语 */
-  const langOf=name=>{const same=_stuByName[String(name||"").trim()]||[];
-    if(same.some(x=>String(x.tags||"").split(/[,，、]/).map(s=>s.trim()).includes("日语")))return "日语";
-    return _langMap[String(name||"").trim()]||"英语";};
+  /* v178：外语科目取值链——①名册标签含「日语」（学生现状，改动即改即生效）②最近考试行 lang（历史标注兜底）③英语
+     v179b：重名消歧——按导出行学生自己的班级匹配名册记录（张智林 5/14 班两人，只有 14 班学日语），同病同治 */
+  const langOf=(nm,cN)=>{const same=_stuByName[String(nm||"").trim()]||[];
+    const pN=(cN!=null&&cN!=="")?clsNumStrict(cN):null;
+    const stu=(pN!=null?same.find(x=>clsNumStrict(x.cls)===pN):null)||same[0]||{};
+    if(String(stu.tags||"").split(/[,，、]/).map(s=>s.trim()).includes("日语"))return "日语";
+    return _langMap[String(nm||"").trim()]||"英语";};
   /* 证号查找：姓名→名册记录索引一次建好（与 idcardOfNameCls 语义一致：班号精确→同名第一条） */
   const _stuByName={};
   (State.data.students||[]).forEach(x=>{const n=String(x.name||"").trim();(_stuByName[n]=_stuByName[n]||[]).push(x);});
@@ -10235,7 +10238,7 @@ function buildRosterExport(date){
     const idc=idcOf(p.name,p.clsNow);
     const combo=subjCombo(normClsNum(p.clsNow));
     return[school,"",normClsNum(p.clsNow)||"",p.name||"",idc,"","",
-      combo[0],combo[1],combo[2],langOf(p.name),dirRankOf(p.name,p.clsNow)];
+      combo[0],combo[1],combo[2],langOf(p.name,p.clsNow),dirRankOf(p.name,p.clsNow)];
   });
   const excluded=snap.filter(p=>NOT_EXAM.includes(p.status));
   const leaked=snap.filter(p=>!NOT_EXAM.includes(p.status)&&exitClsN!=null&&normClsNum(p.clsNow)===exitClsN&&p.status==="在读").map(p=>p.name);
