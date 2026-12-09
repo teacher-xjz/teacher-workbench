@@ -9814,11 +9814,13 @@ function rosterAt(date){
       const st=String((stu||{}).status||"").trim();
       if(st&&st!=="在读")status=st;
       else if(!stu&&sameName.length===1){
-        const only=sameName[0];const ost=String(only.status||"").trim();
-        if(ost&&ost!=="在读"){status=ost;if(clsNumStrict(only.cls)!=null)clsNow=clsNumStrict(only.cls)||clsNow;}
+        /* v175 放宽：唯一同名名册记录总是继承（含“在读”——李孜涵型：考试行在旧班、名册唯一在读 15 班 → clsNow=15，与名册条目合并） */
+        const only=sameName[0];
+        status=String(only.status||"").trim()||"在读";
+        if(clsNumStrict(only.cls)!=null)clsNow=clsNumStrict(only.cls)||clsNow;
       }
     }
-    return{name:p.name,cls:p.cls,absent:p.absent,clsNow,status,inPool:!!cur};
+    return{name:p.name,cls:p.cls,absent:p.absent,clsNow,status,inPool:!!cur,inRoster:p.inRoster===true};
   });
   /* v171 回放后按「姓名+最终班级」去重：转班学生的旧班考试行与名册新班条目回放后同 clsNow，合并保留有台账者 */
   const seen=new Set(),out=[];
@@ -10128,7 +10130,10 @@ function buildRosterExport(date){
   const snap=rosterAt(ds);
   const exitClsN=clsNumStrict((typeof settings==="function"&&(settings().exitCls||"22"))||"22");
   /* v171：离校池班号兜底——最终班级=离校池的一律不进应考名单（不管状态），防"状态漏改"漏网 */
-  const on=snap.filter(p=>!NOT_EXAM.includes(p.status)&&!(exitClsN!=null&&normClsNum(p.clsNow)===exitClsN));
+  /* v175：应考名单只收名册在册学生（inRoster）——纯考试行条目（未建卡）不进名单 */
+  const on=snap.filter(p=>p.inRoster===true&&!NOT_EXAM.includes(p.status)&&!(exitClsN!=null&&normClsNum(p.clsNow)===exitClsN));
+  /* v175：未建卡但考过试的学生（提醒建卡，防止真在读学生漏建卡被漏掉） */
+  const notRosterStudents=snap.filter(p=>!p.inRoster).map(p=>({name:p.name,cls:p.clsNow||p.cls||""}));
   const sorted=on.slice().sort((a,b)=>String(a.cls||"zz").localeCompare(String(b.cls||"zz"),"zh")||
     String(a.name||"").localeCompare(String(b.name||""),"zh"));
   /* v173：考务导入格式（11 列）——学校|年级|行政班|姓名|学号(身份证)|考号(空)|班内序号(公式)|选科1|选科2|选科3|外语科目 */
@@ -10147,7 +10152,7 @@ function buildRosterExport(date){
   const excluded=snap.filter(p=>NOT_EXAM.includes(p.status));
   const leaked=snap.filter(p=>!NOT_EXAM.includes(p.status)&&exitClsN!=null&&normClsNum(p.clsNow)===exitClsN&&p.status==="在读").map(p=>p.name);
   const missingIdc=rows.filter(r=>!r[4]).map(r=>r[3]);
-  return{date:ds,head:["学校","年级","行政班","姓名","学号","考号","班内序号","选科1","选科2","选科3","外语科目"],rows,total:rows.length,missingIdc,excluded:excluded.map(p=>({name:p.name,status:p.status,cls:p.clsNow||p.cls||""})),leaked};
+  return{date:ds,head:["学校","年级","行政班","姓名","学号","考号","班内序号","选科1","选科2","选科3","外语科目"],rows,total:rows.length,missingIdc,excluded:excluded.map(p=>({name:p.name,status:p.status,cls:p.clsNow||p.cls||""})),leaked,notRosterStudents};
 }
 function doRosterExport(date){
   const P=buildRosterExport(date);
@@ -10218,8 +10223,25 @@ function doRosterExport(date){
     }
     XLSX.utils.book_append_sheet(wb,ws3,"离校池漏改");
   }
+  /* v175：第 4 张表「未建卡考试记录」——考过试但名册无此人的学生（提醒建卡） */
+  if(P.notRosterStudents&&P.notRosterStudents.length){
+    const ws4=XLSX.utils.aoa_to_sheet([["以下学生考过试但名册无记录（未建卡，未进应考名单）——如属实请到学生档案建卡"],[["姓名","最近考试班级"]],
+      ...P.notRosterStudents.map(x=>[x.name,x.cls||"—"])]);
+    ws4["!cols"]=[{wch:12},{wch:16}];
+    ws4["!rows"]=[{hpt:22},{hpt:20}];
+    if(ws4["!ref"]){
+      const rg4=XLSX.utils.decode_range(ws4["!ref"]);
+      for(let R=rg4.s.r;R<=rg4.e.r;R++)for(let C=rg4.s.c;C<=rg4.e.c;C++){
+        const addr=XLSX.utils.encode_cell({r:R,c:C});const cell=ws4[addr];if(!cell)continue;
+        const stl={border:{top:{style:"thin"},bottom:{style:"thin"},left:{style:"thin"},right:{style:"thin"}}};
+        if(R===0)stl.font={bold:true,sz:12};
+        cell.s=stl;
+      }
+    }
+    XLSX.utils.book_append_sheet(wb,ws4,"未建卡考试记录");
+  }
   XLSX.writeFile(wb,"下次考试参考名单_截至"+P.date+".xlsx");
-  toast(`已导出截至 ${P.date} 的应考名单 ${P.total} 人（考务导入格式：学校/年级/行政班/姓名/学号/考号/班内序号/选科/外语；班内序号=公式自动重排）`+(P.missingIdc.length?`；⚠ ${P.missingIdc.length} 人缺身份证号已留空`:""));
+  toast(`已导出截至 ${P.date} 的应考名单 ${P.total} 人（考务导入格式）`+(P.missingIdc.length?`；⚠ ${P.missingIdc.length} 人缺身份证号已留空`:"")+(P.notRosterStudents.length?`；另有 ${P.notRosterStudents.length} 名未建卡学生未进名单（见「未建卡考试记录」表）`:""));
 }
 /* 导出面板：选基准日期（默认今天）→ 预览人数与被排除者 → 导出 */
 ACTIONS.rosterExport=()=>{
