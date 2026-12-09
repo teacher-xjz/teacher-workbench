@@ -1937,7 +1937,7 @@ var XLSX={};function make_xlsx_lib(a){a.version="0.18.5",a.style_version="1.2.0"
 </script>
 <script>
 "use strict";
-window.APP_VERSION="v175";
+window.APP_VERSION="v176";
 "use strict";
 /* ================= 工具 ================= */
 /* 版本号：由 build.py 注入 window.APP_VERSION，显示在顶栏标题下方 */
@@ -2475,6 +2475,11 @@ function openCrudModal(btn){
       ?`<div style="margin-top:10px;padding-top:10px;border-top:0.5px dashed var(--line,#e2e8f0)"><div class="muted" style="font-size:12px;margin-bottom:6px">🏷 特长标签（可多选；不学了取消勾选保存即可）</div><div id="stuTagEditBox" style="display:flex;gap:8px;flex-wrap:wrap">${stuTagDefsAll().map(d=>stuTagEditChip(d,typeof stuTagsOf==="function"?stuTagsOf(rec):[])).join("")}<span id="stuTagNewWrap"><a href="javascript:void(0)" data-act="stuTagNewInline" style="display:inline-flex;align-items:center;font-size:13px;padding:5px 12px;border:0.5px dashed var(--blue,#2563eb);border-radius:8px;color:var(--blue,#2563eb)">＋ 新增标签</a></span></div></div>`:"");
   openModal(id?"编辑 — "+cfg.title:"新增 — "+cfg.title,body,`<button class="btn" data-act="closeModal">取消</button><button class="btn primary" id="modalOk">保存</button>`);
   $("#modalOk").onclick=async()=>{
+    /* v176 A2：防重复点击——保存中（含自动异动/改名/改证联动等耗时联动）禁再触发 */
+    const _okBtn=$("#modalOk");
+    if(_okBtn.dataset.busy)return toast("正在保存，请稍候…");
+    _okBtn.dataset.busy="1";_okBtn.textContent="保存中…";
+    try{
     const obj=Object.assign({},rec);
     for(const f of cfg.fields){
       const el=$(`#mf_${f.k}`);if(!el)continue;
@@ -2518,11 +2523,13 @@ function openCrudModal(btn){
       return;
     }
     await putRec(store,obj);
-    /* v170：档案在读状态手动改动 → 弱提醒走异动台账（不阻断） */
+    /* v170：档案在读状态手动改动 → 弱提醒走异动台账（不阻断）；v176：已离校=历史词，建议用已退学/已转校 */
     if(store==="students"&&id&&String(rec.status||"").trim()!==String(obj.status||"").trim()&&String(obj.status||"").trim()!=="在读"){
-      toast("已保存。提示：状态变化建议通过「学生追踪→异动记录」产生，台账才完整");
+      toast("已保存。提示：状态变化建议通过「学生追踪→异动记录」产生，台账才完整"+(String(obj.status||"").trim()==="已离校"?"；「已离校」为历史遗留词——退学请标「已退学」、学籍转走请标「已转校」（两者都会自动记异动）":""));
     }else{toast("已保存");}
     closeModal();render();
+    }catch(e){console.error(e);toast("保存出错："+(e&&e.message||e));}
+    finally{delete _okBtn.dataset.busy;_okBtn.textContent="保存";}
   };
 }
 /* v111 改名全库联动：按「姓名精确相等 + 班级一致（或记录无班级）」匹配，避免误伤同名不同班的学生。
@@ -2989,7 +2996,7 @@ const CRUDCFG={
     {k:"phone",label:"本人电话",w:1},{k:"father",label:"父亲",w:.8},{k:"fatherPhone",label:"父亲电话",w:1},
     {k:"mother",label:"母亲",w:.8},{k:"motherPhone",label:"母亲电话",w:1},
     {k:"address",label:"家庭住址",w:2},{k:"idcard",label:"身份证号",w:1.4},
-    {k:"status",label:"在读状态",type:"select",opts:["在读","休学","借读外校","借读生","旁听","已离校"],w:.8},
+    {k:"status",label:"在读状态",type:"select",opts:["在读","休学","借读生","借读外校","旁听","已退学","已转校","已离校"],w:.8},
     {k:"note",label:"备注",type:"textarea",w:2}],
     cols:[{label:"学号",k:"sid"},{label:"姓名",k:"name"},{label:"性别",k:"sex",ctr:1},{label:"班级",k:"cls",ctr:1},
       {label:"住宿",k:"boarding",ctr:1},{label:"父亲",k:"father"},{label:"父亲电话",k:"fatherPhone"},
@@ -4987,7 +4994,7 @@ function profileCard(st){
       <div style="background:#f8fafc;border-radius:8px;padding:6px 10px;font-size:12.5px;display:flex;align-items:center;gap:6px"><span style="color:#64748b;font-size:11px">父亲</span><b style="font-weight:400">${esc(st.father||"—")}</b><b class="ctr-mask" data-act="maskToggle" data-mid="${maskReg("tel",st.fatherPhone)}" style="cursor:pointer;border-bottom:1px dashed #cbd5e1;font-weight:400">${esc(maskTel(st.fatherPhone))}</b></div>
       <div style="background:#f8fafc;border-radius:8px;padding:6px 10px;font-size:12.5px;display:flex;align-items:center;gap:6px"><span style="color:#64748b;font-size:11px">母亲</span><b style="font-weight:400">${esc(st.mother||"—")}</b><b class="ctr-mask" data-act="maskToggle" data-mid="${maskReg("tel",st.motherPhone)}" style="cursor:pointer;border-bottom:1px dashed #cbd5e1;font-weight:400">${esc(maskTel(st.motherPhone))}</b></div>
     </div>
-    ${(typeof trFlowHtml==="function")?trFlowHtml(st.name,st.cls,st.idcard,status):""}
+    ${(typeof trFlowHtml==="function")?trFlowHtml(st.name,st.cls,st.idcard,status,st.cls):""}
     ${cols.length?`<div style="overflow-x:hidden"><table style="width:100%;border-collapse:collapse;table-layout:fixed;font-size:12.5px">
       <colgroup><col style="width:76px">${cols.map(()=>`<col style="width:40px">`).join("")}<col style="width:44px"><col style="width:44px"><col style="width:62px"><col style="width:62px"><col style="width:56px"><col style="width:34px"></colgroup>
       <thead><tr><th style="text-align:left;font-weight:500;color:#64748b;padding:4px;border-bottom:1px solid #e2e8f0">考试</th>${cols.map(c=>`<th style="font-weight:500;color:#64748b;padding:4px;border-bottom:1px solid #e2e8f0">${esc(c)}</th>`).join("")}<th style="font-weight:500;color:#64748b;padding:4px;border-bottom:1px solid #e2e8f0">总分</th><th style="font-weight:500;color:#64748b;padding:4px;border-bottom:1px solid #e2e8f0">语数外</th><th style="font-weight:500;color:#64748b;padding:4px;border-bottom:1px solid #e2e8f0">年级名次</th><th style="font-weight:500;color:#64748b;padding:4px;border-bottom:1px solid #e2e8f0">方向名次</th><th style="font-weight:500;color:#64748b;padding:4px;border-bottom:1px solid #e2e8f0">班级名次</th><th style="font-weight:500;color:#64748b;padding:4px;border-bottom:1px solid #e2e8f0">趋势</th></tr></thead>
@@ -9590,9 +9597,11 @@ const TRANSFER_TYPES=[
 ];
 const TRANSFER_LABEL={};TRANSFER_TYPES.forEach(t=>TRANSFER_LABEL[t[0]]=t[1]);
 /* v172（重新落地 v170 丢失代码）：异动动作 → 档案在读状态 官方映射（null=不改状态）；异动台账是状态唯一事实源 */
+/* v176 口径统一：异动类型 → 档案在读状态（退学→已退学、学籍转出→已转校，不再混用「已离校」）；
+   已离校仅历史数据兼容，新登记一律用已退学/已转校。异动台账是状态唯一事实源 */
 const TRANSFER_STATUS_MAP={
   transfer_in:"在读",in_borrow:"借读生",auditing:"旁听",cls_move:"在读",
-  transfer_out:"已离校",out_borrow:"借读外校",quit:"已离校",
+  transfer_out:"已转校",out_borrow:"借读外校",quit:"已退学",
   suspend:"休学",resume:"在读",other:null
 };
 /* 应考名单池：考试库 rows 并集（含缺考）∪ 名册；缺考=该生在某场考试有行但无任何成绩 */
@@ -9672,8 +9681,9 @@ async function autoTransferOnClsChange(rec,obj){
     return true;
   }catch(e){return false;}
 }
-/* v172：档案改"在读状态" → 自动追加异动台账（状态↔动作反向映射；在读→复学） */
-const STATUS_ACTION_MAP={"在读":"resume","休学":"suspend","已离校":"quit","借读生":"in_borrow","借读外校":"out_borrow","旁听":"auditing"};
+/* v172：档案改"在读状态" → 自动追加异动台账（状态↔动作反向映射；在读→复学）
+   v176：加 已退学→quit、已转校→transfer_out；「已离校」=历史遗留词，语义不明（退学?转校?）→ null=不再自动记异动 */
+const STATUS_ACTION_MAP={"在读":"resume","休学":"suspend","借读生":"in_borrow","借读外校":"out_borrow","旁听":"auditing","已退学":"quit","已转校":"transfer_out","已离校":null};
 async function autoTransferOnStatusChange(rec,obj){
   try{
     const oldSt=String((rec&&rec.status)||"在读").trim(),newSt=String((obj&&obj.status)||"在读").trim();
@@ -9778,14 +9788,19 @@ function trChains(){
 }
 function rosterAt(date){
   const ds=String(date||"9999-12-31");
+  /* v176 A2 性能：异动链与同名学生索引只建一次（原实现每条目重建 trChains+全库 filter——
+     2300 条目 × 全库遍历=应考名单/档案卡卡顿主因），语义与逐条计算完全一致 */
+  const _chains=trChains();
+  const _stuByName={};
+  (State.data.students||[]).forEach(x=>{const n=String(x.name||"").trim();(_stuByName[n]=_stuByName[n]||[]).push(x);});
   const snap=rosterPool().map(p=>{
     /* v171：本条目归属异动链——①链尾(最新去向)=本条目班（名册/考试行都算）②链尾空(退学/休学)且链首班=本条目班；
        ③纯考试行条目（不在名册）额外允许链首班匹配（学生转班前的历史考试行跟随异动链） */
     const pN=clsNumStrict(p.cls);
-    const sameName=(State.data.students||[]).filter(x=>String(x.name||"").trim()===p.name);
+    const sameName=_stuByName[p.name]||[];
     const stu=sameName.find(x=>normClsNum(x.cls)===pN)
       ||(sameName.length===1?sameName[0]:null);
-    const chains=trChains().filter(c=>c.nm===p.name);
+    const chains=_chains.filter(c=>c.nm===p.name);
     const myId=String((stu||{}).idcard||"").trim();
     /* v173：异动记录带 idcard 的，按身份证精确归属（重名学生互不干扰） */
     let myCh=myId?chains.find(c=>c.items.some(t=>String(t.idcard||"").trim()===myId)):null;
@@ -9850,6 +9865,9 @@ function jwTransfer(){
   if(fCls)list=list.filter(r=>String(r.cls||"")===fCls);
   if(q)list=list.filter(r=>[r.name,r.from,r.to,r.reason,r.note,r.date].some(v=>String(v||"").toLowerCase().includes(q)));
   const typeOpts=`<option value="">全部类型</option>${TRANSFER_TYPES.map(t=>`<option value="${t[0]}"${fType===t[0]?" selected":""}>${t[1]}</option>`).join("")}`;
+  /* v176 A1 附属：同名学生异动显示标注班级（李乐三人——一眼分清这条异动是谁的） */
+  const nameCnt={};(State.data.students||[]).forEach(s=>{const n=String(s.name||"").trim();nameCnt[n]=(nameCnt[n]||0)+1;});
+  const dup=n=>(nameCnt[n]||0)>1;
   return `<div class="card"><h3 style="display:flex;flex-wrap:wrap;gap:6px">🔀 学生异动记录<span class="sub" style="flex-basis:100%">台账只追加不改历史 · 考试名单按时间线回放（rosterAt）</span>
     <select class="searchbox" id="trTypeSel" style="max-width:150px">${typeOpts}</select>
     <select class="searchbox" id="trClsSel" style="max-width:100px"><option value="">全部班级</option>${clss.map(c=>`<option value="${escA(c)}"${fCls===c?" selected":""}>${escA(c)}班</option>`).join("")}</select>
@@ -9862,7 +9880,7 @@ function jwTransfer(){
     ${trace?`<div class="notice blue"><b>📜 历史追溯：${escA(trace)}</b>（按时间正序，共 ${list.length} 条）<span class="spacer"></span><button class="btn sm" data-act="transferBack">↩ 退出追溯</button></div>`:""}
     ${list.length?`<div class="twrap tscr"><table class="tb"><thead><tr><th>时间</th><th>学生</th><th>班级</th><th>类型</th><th>变动前 → 变动后</th><th>原因</th><th>备注</th><th class="ctr">操作</th></tr></thead><tbody>
       ${(trace?list.slice().reverse():list).map(r=>`<tr><td>${escA(r.date||"—")}</td>
-        <td><a href="javascript:void(0)" data-act="transferTrace" data-name="${escA(r.name)}" style="color:var(--blue)"><b>${escA(r.name)}</b></a> <span class="muted">${escA(transferStatus(r.name))}</span></td>
+        <td><a href="javascript:void(0)" data-act="transferTrace" data-name="${escA(r.name)}" style="color:var(--blue)"><b>${escA(r.name)}</b></a>${dup(r.name)?` <span class="chip">${escA(r.cls||"—")}班</span>`:""} <span class="muted">${escA(transferStatus(r.name))}</span></td>
         <td class="ctr">${escA(r.cls||"—")}</td>
         <td>${escA(TRANSFER_LABEL[r.type]||r.type)}</td>
         <td>${escA(r.from||"—")} → <b>${escA(r.to||"—")}</b></td>
@@ -9886,7 +9904,9 @@ jwTransfer.after=()=>{
   }
 }
 /* ---------- 学生资料卡：搜索选中后展示，确认是本人再标记异动 ---------- */
-/* ===== v174：流转轨迹——起点+异动节点+沿途考试+现状，身份证锚定 ===== */
+/* ===== v176：流转轨迹（方案 B 节点胶囊条）——只串异动节点（v174 的沿途考试节点移除），
+   无异动的学生整条轨迹不显示；身份证锚定+链归属与 v174 一致。
+   v176 性能：不再全库遍历考试行（此前每次渲染档案卡都全库扫 exams，是卡顿主因之一）。 ===== */
 function trFlowPath(name,cls,idcard){
   const myId=String(idcard||"").trim();
   const all=(State.data.transfers||[]).filter(t=>t.name===name);
@@ -9901,44 +9921,34 @@ function trFlowPath(name,cls,idcard){
   mine=mine.slice().sort((a,b)=>String(a.date||"").localeCompare(String(b.date||""))||String(a.time||"").localeCompare(String(b.time||""))||(a._ut||0)-(b._ut||0));
   /* 起点班：首条异动的原班；无异动则名册班 */
   const startCls=mine.length?clsNumStrict(mine[0].cls||mine[0].from):(clsNumStrict(cls)||null);
-  /* 沿途考试（该姓名全部考试行——按日期排，标注当时班级） */
-  const exs=[];
-  (State.data.exams||[]).forEach(e=>(e.rows||[]).forEach(r=>{
-    if(String(r.name||"").trim()===name)exs.push({date:String(e.date||""),ename:e.name||"",cls:clsNumStrict(r.cls),total:r.total});
-  }));
-  exs.sort((a,b)=>a.date.localeCompare(b.date));
-  /* 合并时间线：异动+考试 */
-  const nodes=[];
-  mine.forEach(t=>nodes.push({kind:"tr",date:String(t.date||""),time:t.time||"",label:`${TRANSFER_LABEL[t.type]||t.type}：${t.from||t.cls||"—"} → ${t.to||"—"}`,detail:t.reason||t.note||""}));
-  exs.forEach(x=>nodes.push({kind:"exam",date:x.date,label:`${x.ename}（${x.cls}班）考试`,detail:x.total!=null?`总分 ${x.total}`:""}));
-  nodes.sort((a,b)=>String(a.date).localeCompare(String(b.date))||String(a.time||"").localeCompare(String(b.time||"")));
+  const nodes=mine.map(t=>({kind:"tr",date:String(t.date||""),time:t.time||"",label:`${TRANSFER_LABEL[t.type]||t.type}：${t.from||t.cls||"—"} → ${t.to||"—"}`,detail:t.reason||t.note||""}));
   return{startCls:startCls,nodes:nodes};
 }
-function trFlowHtml(name,cls,idcard,curStatus){
+function trFlowHtml(name,cls,idcard,curStatus,curClsIn){
+  /* v176：胶囊条——起点蓝 / 异动黄 / 现状绿，自动换行；curClsIn 由调用方直传（名册班/回放班），避免每卡再全库回放 */
   const fp=trFlowPath(name,cls,idcard);
   if(!fp.nodes.length)return "";
-  const cur=(typeof rosterAt==="function")?(rosterAt(todayStr()).find(p=>p.name===name)||{}):{};
-  const curCls=cur.clsNow!=null?cur.clsNow:cls;
+  const cc=curClsIn!=null?clsNumStrict(curClsIn):clsNumStrict(cls);
   const startTxt=fp.startCls!=null?fp.startCls+"班":"—";
-  const line=fp.nodes.map(n=>{
-    const isTr=n.kind==="tr";
-    const dot=isTr?"background:#DC2626;border:2px solid #fff":"background:#3B82F6;border:2px solid #fff";
-    return `<div style="position:relative;margin-bottom:10px;padding-left:2px">
-      <div style="position:absolute;left:-24px;top:3px;width:12px;height:12px;border-radius:50%;${dot}"></div>
-      <div style="font-weight:600;font-size:12.5px;${isTr?"color:#B91C1C":"color:#1D4ED8"}">${escA(n.date)}${n.time?" "+escA(n.time):""} · ${escA(n.label)}</div>
-      ${n.detail?`<div style="font-size:11.5px;color:var(--color-text-secondary,#64748b)">${escA(n.detail)}</div>`:""}
-    </div>`;
-  }).join("");
-  return `<div style="margin:10px 0;background:#eff6ff;border:1px solid #bfdbfe;border-radius:8px;padding:8px 12px">
-    <div style="font-size:12px;font-weight:600;color:#1D4ED8;margin-bottom:6px">🧭 流转轨迹（起点 ${escA(startTxt)} → 当前 ${escA(curCls!=null?curCls+"班":"—")} · ${escA(curStatus||"在读")}）</div>
-    <div style="border-left:2.5px solid #3B82F6;margin-left:10px;padding-left:14px;position:relative">${line}</div>
-    <div style="font-size:11px;color:var(--color-text-tertiary,#94a3b8);margin-top:4px">🔵 考试 · 🔴 异动 · 按时间排序</div>
+  const cap=(bg,bd,fg,txt,strong)=>`<span style="display:inline-block;background:${bg};border:1px solid ${bd};color:${fg};border-radius:999px;padding:2px 10px;font-size:12px${strong?";font-weight:600":""}">${escA(txt)}</span>`;
+  const caps=[cap("#eff6ff","#bfdbfe","#1D4ED8","起点 "+startTxt,true)];
+  fp.nodes.forEach(n=>{
+    const tip=escA(String(n.date||"")+(n.time?" "+n.time:"")+(n.detail?" · "+n.detail:""));
+    caps.push(`<span style="display:inline-block;background:#fef9c3;border:1px solid #fde68a;color:#B45309;border-radius:999px;padding:2px 10px;font-size:12px" title="${tip}">${escA(String(n.date||"").slice(5))} ${escA(n.label)}</span>`);
+  });
+  caps.push(cap("#dcfce7","#bbf7d0","#15803d","当前 "+(cc!=null?cc+"班":"—")+" · "+(curStatus||"在读"),true));
+  return `<div style="margin:10px 0;background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:8px 12px">
+    <div style="font-size:12px;font-weight:600;color:#475569;margin-bottom:6px">🧭 流转轨迹（${fp.nodes.length} 次异动）</div>
+    <div style="display:flex;flex-wrap:wrap;align-items:center;gap:4px">${caps.join('<span style="color:#94a3b8;font-size:11px">➝</span>')}</div>
+    <div style="font-size:11px;color:#94a3b8;margin-top:4px">悬停黄色胶囊可看完整日期与事由</div>
   </div>`;
 }
-function transferStuCard(name){
-  const p=rosterPool().find(x=>x.name===name);
+function transferStuCard(name,poolIn,clsIn){
+  /* v176：pool 由调用方复用（transferForm 已建），避免每张卡全库重建 rosterPool（卡顿主因之一）；clsIn=同名消歧 */
+  const cMatch=x=>(!clsIn||String(x.cls||"")===String(clsIn));
+  const p=(poolIn||rosterPool()).find(x=>x.name===name&&cMatch(x))||((poolIn||rosterPool()).find(x=>x.name===name));
   if(!p)return "";
-  const s=(State.data.students||[]).find(x=>x.name===name)||{};
+  const s=(State.data.students||[]).find(x=>x.name===name&&(!clsIn||String(x.cls||"")===String(clsIn)))||(State.data.students||[]).find(x=>x.name===name)||{};
   const st=transferStatus(name);
   const kv=(k,v)=>`<div><span class="muted">${k}</span> ${escA(v==null||v===""?"—":v)}</div>`;
   return `<div class="notice blue" style="margin:8px 0;word-break:break-all">
@@ -9957,16 +9967,16 @@ function transferStuCard(name){
       ${kv("母亲",s.mother)}${kv("母电话",s.motherPhone)}
       ${kv("家庭住址",s.address)}${kv("身份证",s.idcard)}${kv("备注",s.note)}
     </div>
-    ${(typeof trFlowHtml==="function")?trFlowHtml(name,p.cls,s.idcard,transferStatus(name)):""}</div>`;
+    ${(typeof trFlowHtml==="function")?trFlowHtml(name,p.cls,s.idcard,transferStatus(name),p.cls):""}</div>`;
 }
 /* ---------- 新增/编辑弹窗 ---------- */
 function transferForm(rec){
   const pool=rosterPool();
   const isEdit=!!rec;
   rec=rec||{};
-  let selName=rec.name||"",curEdit=isEdit;
+  let selName=rec.name||"",selCls=String(rec.cls||""),curEdit=isEdit;
   openModal(isEdit?"编辑异动记录":"新增异动记录",`
-    <div class="notice blue">① 搜索并点选学生（<b>缺考学生也在名单里，已标注</b>）→ ② 选类型 → ③ 保存。类型选定后「变动前/后」自动预填，可改。<b>调班/休学后若再变动，请新增一条记录</b>（不要改旧记录），名单回放才正确。</div>
+    <div class="notice blue">① 搜索并点选学生（<b>只列名册在册学生</b>——未建卡的考试行学生不进异动，请先到「学生追踪→学生名册」建档）→ ② 选类型 → ③ 保存。类型选定后「变动前/后」自动预填，可改。<b>调班/休学后若再变动，请新增一条记录</b>（不要改旧记录），名单回放才正确。</div>
     <div class="frow">
       <div class="field" style="flex:1.4"><label>① 搜索学生（输入姓名或班级，如「张三」或「15班」）</label>
         <input id="trStuQ" placeholder="输入姓名搜索，回车选第一个…" autocomplete="off">
@@ -9989,9 +9999,11 @@ function transferForm(rec){
     </div>`,
     `<button class="btn" data-act="closeModal">取消</button><button class="btn primary" id="trSave">保存</button>`);
   const q=$("#trStuQ"),list=$("#trStuList"),card=$("#trStuCard");
+  const rostered=pool.filter(p=>p.inRoster===true);
   const fill=()=>{
     const t=$("#trType").value;
-    const p=selName?pool.find(x=>x.name===selName):null;
+    const cMatch=x=>(!selCls||String(x.cls||"")===String(selCls));
+    const p=selName?(pool.find(x=>x.name===selName&&cMatch(x))||pool.find(x=>x.name===selName)):null;
     const clsTxt=p&&p.cls?p.cls+"班":"";
     let from="",to="";
     if(t==="cls_move"){from=clsTxt;to="";}
@@ -10007,28 +10019,29 @@ function transferForm(rec){
     $("#trTo").value=curEdit&&rec.type===t?(rec.to||to):to;
   };
   const showCard=()=>{
-    card.innerHTML=selName?transferStuCard(selName):'<div class="notice">👆 请先在上方搜索并点选学生</div>';
+    card.innerHTML=selName?transferStuCard(selName,pool,selCls):'<div class="notice">👆 请先在上方搜索并点选学生</div>';
     const ch=$("#trStuChange");
-    if(ch)ch.onclick=()=>{selName="";curEdit=false;q.value="";list.style.display="none";showCard();q.focus();};
+    if(ch)ch.onclick=()=>{selName="";selCls="";curEdit=false;q.value="";list.style.display="none";showCard();q.focus();};
     list.style.display="none";fill();
   };
   const renderList=()=>{
     const raw=String(q.value||"").trim().toLowerCase();
     if(!raw){list.innerHTML='<div class="muted" style="padding:8px">输入姓名或班级后显示匹配学生</div>';list.style.display="block";return;}
     const compact=raw.replace(/\s/g,"");
-    const hits=pool.filter(p=>String(p.name).toLowerCase().includes(raw)||
+    /* v176 A5：异动只收名册在册学生——纯考试行条目（未建卡）不列，提示先建档 */
+    const hits=rostered.filter(p=>String(p.name).toLowerCase().includes(raw)||
       String(p.cls||"").includes(raw)||(String(p.cls||"")+String(p.name)).toLowerCase().includes(compact)).slice(0,60);
     list.innerHTML=hits.length?hits.map(p=>{
       const st=transferStatus(p.name);
-      return `<div class="stu-hit" data-name="${escA(p.name)}" style="padding:7px 10px;border-bottom:1px solid var(--line);cursor:pointer">
+      return `<div class="stu-hit" data-name="${escA(p.name)}" data-cls="${escA(p.cls||"")}" style="padding:7px 10px;border-bottom:1px solid var(--line);cursor:pointer">
         <b>${p.cls?"("+escA(p.cls)+"班) ":""}${escA(p.name)}</b>
         ${p.absent?'<span class="chip">⚠ 缺考</span>':''}
         ${st!=="在读"?`<span class="muted"> · ${escA(st)}</span>`:""}
       </div>`;
-    }).join(""):`<div class="muted" style="padding:8px">无匹配学生（名单共 ${pool.length} 人）</div>`;
+    }).join(""):`<div class="muted" style="padding:8px">无匹配学生（名册在册 ${rostered.length} 人）。未建卡的考试行学生不进异动——请先到「学生追踪→学生名册」建档</div>`;
     list.style.display="block";
     list.querySelectorAll(".stu-hit").forEach(el=>el.onclick=()=>{
-      selName=el.dataset.name;if(selName!==rec.name)curEdit=false;
+      selName=el.dataset.name;selCls=String(el.dataset.cls||"");if(selName!==rec.name||selCls!==String(rec.cls||""))curEdit=false;
       q.value="";showCard();
     });
   };
@@ -10040,11 +10053,17 @@ function transferForm(rec){
   $("#trType").onchange=()=>{fill();statusHint();};
   showCard();statusHint();
   $("#trSave").onclick=async()=>{
+    /* v176 A2：防重复点击——保存中禁再触发，异常也恢复按钮 */
+    const _saveBtn=$("#trSave");
+    if(_saveBtn.dataset.busy)return toast("正在保存，请稍候…");
+    _saveBtn.dataset.busy="1";_saveBtn.textContent="保存中…";
+    try{
     if(!selName)return toast("请先搜索并点选学生");
     const name=selName,type=$("#trType").value,date=$("#trDate").value,time=($("#trTime")||{}).value||aiNowHM();
     if(!date)return toast("请填写发生时间");
-    const p=pool.find(x=>x.name===name)||{};
-    const obj={id:rec.id||uid(),name,type,date,time,idcard:(typeof idcardOfName==="function")?idcardOfName(name):"",
+    const cMatch=x=>(!selCls||String(x.cls||"")===String(selCls));
+    const p=pool.find(x=>x.name===name&&cMatch(x))||pool.find(x=>x.name===name)||{};
+    const obj={id:rec.id||uid(),name,type,date,time,idcard:(typeof idcardOfNameCls==="function")?idcardOfNameCls(name,p.cls||selCls):idcardOfName(name),
       cls:p.cls||rec.cls||"",
       from:$("#trFrom").value.trim(),to:$("#trTo").value.trim(),
       reason:$("#trReason").value.trim(),note:$("#trNote").value.trim()};
@@ -10059,6 +10078,8 @@ function transferForm(rec){
     }
     closeModal();render();
     toast((isEdit?"异动记录已更新":"异动记录已添加（自动跨设备同步）")+synced);
+    }catch(e){console.error(e);toast("保存出错："+(e&&e.message||e));}
+    finally{delete _saveBtn.dataset.busy;_saveBtn.textContent="保存";}
   };
 }
 ACTIONS.transferNew=()=>transferForm(null);
@@ -10142,12 +10163,22 @@ function buildRosterExport(date){
   /* v173：考务导入格式（11 列）——学校|年级|行政班|姓名|学号(身份证)|考号(空)|班内序号(公式)|选科1|选科2|选科3|外语科目 */
   const school=(typeof settings==="function"&&settings().school)||"平昌二中";
   const subjCombo=clsN=>{if(clsN==null)return["物理","化学","生物"];if(clsN<=12)return["物理","化学","生物"];if(clsN<=14)return["物理","化学","地理"];return["历史","政治","地理"];};
-  const langOf=name=>{let lang="英语";
-    (State.data.exams||[]).slice().sort((a,b)=>String(b.date||"").localeCompare(String(a.date||""))).forEach(e=>(e.rows||[]).forEach(r=>{
-      if(String(r.name||"").trim()===name&&r.lang)lang=r.lang;}));
-    return lang;};
+  /* v176 A2 性能：外语科目/证号一次性建索引（原每行排序扫全部考试行/全名册——1100 行 × 全库=名单页卡顿主因） */
+  const _langMap={};
+  (State.data.exams||[]).slice().sort((a,b)=>String(b.date||"").localeCompare(String(a.date||""))).forEach(e=>(e.rows||[]).forEach(r=>{
+    const nm=String(r.name||"").trim();if(nm&&r.lang)_langMap[nm]=r.lang;}));
+  const langOf=name=>_langMap[String(name||"").trim()]||"英语";
+  /* 证号查找：姓名→名册记录索引一次建好（与 idcardOfNameCls 语义一致：班号精确→同名第一条） */
+  const _stuByName={};
+  (State.data.students||[]).forEach(x=>{const n=String(x.name||"").trim();(_stuByName[n]=_stuByName[n]||[]).push(x);});
+  const idcOf=(nm,cN)=>{
+    const same=_stuByName[String(nm||"").trim()]||[];
+    const pN=(cN!=null&&cN!=="")?clsNumStrict(cN):null;
+    const hit=pN!=null?same.find(x=>clsNumStrict(x.cls)===pN):null;
+    return String((hit||same[0]||{}).idcard||"").trim();
+  };
   const rows=sorted.map(p=>{
-    const idc=(typeof idcardOfNameCls==="function")?idcardOfNameCls(p.name,p.clsNow):idcardOfName(p.name);
+    const idc=idcOf(p.name,p.clsNow);
     const combo=subjCombo(normClsNum(p.clsNow));
     return[school,"",normClsNum(p.clsNow)||"",p.name||"",idc,"","",
       combo[0],combo[1],combo[2],langOf(p.name)];
@@ -10443,7 +10474,7 @@ ACTIONS.ioTemplate=()=>{
   XLSX.utils.book_append_sheet(wb,ws1,"学生名单");
   const ws3=XLSX.utils.aoa_to_sheet([
     ["填写说明"],
-    ["1. 学生名单：一人一行；班级填纯数字（15，不写15班）；在校状态可选：在读/休学/借读外校/借读生/旁听/已离校。"],
+    ["1. 学生名单：一人一行；班级填纯数字（15，不写15班）；在校状态可选：在读/休学/借读生/借读外校/旁听/已退学/已转校/已离校（已离校=历史遗留词，退学请填已退学、学籍转走请填已转校）。"],
     ["2. 重名学生的名单行务必填身份证号。"],
     ["3. 学生异动不走模板：存量已处理完毕，日常零星异动请直接在工作台「年级 → 学生 → 异动记录」手动新增。"],
   ]);
