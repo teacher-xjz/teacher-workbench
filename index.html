@@ -1937,7 +1937,7 @@ var XLSX={};function make_xlsx_lib(a){a.version="0.18.5",a.style_version="1.2.0"
 </script>
 <script>
 "use strict";
-window.APP_VERSION="v178";
+window.APP_VERSION="v179";
 "use strict";
 /* ================= 工具 ================= */
 /* 版本号：由 build.py 注入 window.APP_VERSION，显示在顶栏标题下方 */
@@ -10218,31 +10218,44 @@ function buildRosterExport(date){
     const hit=pN!=null?same.find(x=>clsNumStrict(x.cls)===pN):null;
     return String((hit||same[0]||{}).idcard||"").trim();
   };
+  /* v179：方向名次列——取最新一场有成绩考试的方向内年级名次（computeExam 统一口径：并列同分同名次）；
+     匹配键=姓名+当时班级（考试行班）；该生未参加该考试或无方向 → 留空。第 12 列追加，前 11 列考务导入格式不动 */
+  let latestName="",dirRankMap={};
+  (State.data.exams||[]).slice().sort((a,b)=>String(b.date||"").localeCompare(String(a.date||""))).some(e=>{
+    if((e.rows||[]).some(r=>r.total!=null)){
+      latestName=e.name||"";
+      const ce=(typeof computeExam==="function")?computeExam(e):null;
+      ((ce&&ce.ranks)||[]).forEach(x=>{const rw=x.row||{};const rr=rw._grDir;if(rr!=null)dirRankMap[String(rw.name||"").trim()+"|"+String(rw.cls||"")]=rr;});
+      return true;
+    }
+    return false;
+  });
+  const dirRankOf=(nm,cN)=>{const v=dirRankMap[String(nm||"").trim()+"|"+String(cN||"")];return v!=null?String(v):"";};
   const rows=sorted.map(p=>{
     const idc=idcOf(p.name,p.clsNow);
     const combo=subjCombo(normClsNum(p.clsNow));
     return[school,"",normClsNum(p.clsNow)||"",p.name||"",idc,"","",
-      combo[0],combo[1],combo[2],langOf(p.name)];
+      combo[0],combo[1],combo[2],langOf(p.name),dirRankOf(p.name,p.clsNow)];
   });
   const excluded=snap.filter(p=>NOT_EXAM.includes(p.status));
   const leaked=snap.filter(p=>!NOT_EXAM.includes(p.status)&&exitClsN!=null&&normClsNum(p.clsNow)===exitClsN&&p.status==="在读").map(p=>p.name);
   const missingIdc=rows.filter(r=>!r[4]).map(r=>r[3]);
-  return{date:ds,head:["学校","年级","行政班","姓名","学号","考号","班内序号","选科1","选科2","选科3","外语科目"],rows,total:rows.length,missingIdc,excluded:excluded.map(p=>({name:p.name,status:p.status,cls:p.clsNow||p.cls||""})),leaked,notRosterStudents};
+  return{date:ds,head:["学校","年级","行政班","姓名","学号","考号","班内序号","选科1","选科2","选科3","外语科目","方向名次"+(latestName?"（"+latestName+"）":"")],rows,total:rows.length,missingIdc,excluded:excluded.map(p=>({name:p.name,status:p.status,cls:p.clsNow||p.cls||""})),leaked,notRosterStudents};
 }
 function doRosterExport(date){
   const P=buildRosterExport(date);
   if(!P)return toast("请先选择基准日期");
   if(!P.total)return toast("该日期无应考学生");
   const wb=XLSX.utils.book_new();
-  /* v173：考务导入格式（11 列）——表头 1 行+数据从第 2 行起；班内序号=COUNTIF 公式（删行自动重排） */
+  /* v173：考务导入格式——表头 1 行+数据从第 2 行起；班内序号=COUNTIF 公式（删行自动重排）；v179 第 12 列=方向名次 */
   const aoa=[P.head];
   P.rows.forEach((r,i)=>{
     const xr=aoa.length+1; /* Excel 实际行号（表头=1） */
-    aoa.push([r[0],r[1],r[2],r[3],r[4],r[5],{f:"=COUNTIF($C$2:C"+xr+",C"+xr+")"},r[7],r[8],r[9],r[10]]);
+    aoa.push([r[0],r[1],r[2],r[3],r[4],r[5],{f:"=COUNTIF($C$2:C"+xr+",C"+xr+")"},r[7],r[8],r[9],r[10],r[11]]);
   });
   const ws=XLSX.utils.aoa_to_sheet(aoa);
-  ws["!cols"]=[{wch:12},{wch:8},{wch:8},{wch:10},{wch:22},{wch:12},{wch:9},{wch:8},{wch:8},{wch:8},{wch:10}];
-  ws["!autofilter"]={ref:XLSX.utils.encode_range({s:{r:0,c:0},e:{r:aoa.length-1,c:10}})};
+  ws["!cols"]=[{wch:12},{wch:8},{wch:8},{wch:10},{wch:22},{wch:12},{wch:9},{wch:8},{wch:8},{wch:8},{wch:10},{wch:10}];
+  ws["!autofilter"]={ref:XLSX.utils.encode_range({s:{r:0,c:0},e:{r:aoa.length-1,c:11}})};
   /* 学号列(身份证)=文本格式防科学计数法；表头加粗灰底+全表细边框 */
   try{
     const rg=XLSX.utils.decode_range(ws["!ref"]);
