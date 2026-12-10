@@ -336,9 +336,24 @@ canvas.chart{width:100%;display:block}
   .empty{font-size:15px}
 }
 @media(min-width:1100px){
-  body.home3 #bluefix,body.home3 #bluebody{width:calc(min(1720px,100vw - 48px))}
-  body.home3 .brandrow,body.home3 .navbar,body.home3 .hero{max-width:1720px}
-  body.home3 #main{width:calc(min(1720px,100vw - 48px));max-width:1720px;display:grid;grid-template-columns:repeat(3,1fr);gap:20px}
+  /* v187：容器放宽推广到全局（不再仅首页），品牌行左移+顶栏元素放大 */
+  #bluefix,#bluebody{width:calc(min(1720px,100vw - 48px))}
+  .brandrow,.navbar,.hero{max-width:1720px}
+  .brandrow{padding-left:8px}
+  #main{width:calc(min(1720px,100vw - 48px));max-width:1720px}
+  #bluefix .brand{font-size:19px}
+  #bluefix .brandt small{font-size:14px}
+  #bluefix .pill-date{font-size:14.5px;padding:4px 14px}
+  #bluefix .wx{font-size:14px}
+  #nav .tab{font-size:18px;padding:7px 16px}
+  #nav .tab .icon .ico{width:30px;height:30px;vertical-align:-8.5px}
+  #gsq{width:230px;font-size:15px;padding:7px 12px}
+  #dockSub .dpill{font-size:15px}
+  .subtabs .stab{font-size:14.5px;padding:7px 16px}
+}
+@media(min-width:1100px){
+  /* 首页三列网格（仅 home 路由，body.home3 门控保留） */
+  body.home3 #main{display:grid;grid-template-columns:repeat(3,1fr);gap:20px}
   body.home3 #main>.grid2{display:contents}
   body.home3 #main>.grid2>.card{margin-bottom:0}
 }
@@ -377,7 +392,7 @@ break;case"<bookViews":;case"<bookViews>":;case"</bookViews>":break;case"<workbo
 window.ensurePptx=()=>new Promise((res,rej)=>{if(window.PptxGenJS)return res();const s=document.createElement("script");s.src="pptxgen.bundle.js";s.onload=()=>window.PptxGenJS?res():rej(new Error("组件异常"));s.onerror=()=>rej(new Error("未找到 pptxgen.bundle.js（PPT 组件需与页面同目录）"));document.head.appendChild(s);});</script>
 <script>
 "use strict";
-window.APP_VERSION="v186";
+window.APP_VERSION="v187";
 "use strict";
 /* ================= 工具 ================= */
 /* 版本号：由 build.py 注入 window.APP_VERSION，显示在顶栏标题下方 */
