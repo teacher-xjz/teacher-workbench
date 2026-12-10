@@ -308,6 +308,40 @@ canvas.chart{width:100%;display:block}
   #profCard .btn{display:none!important}
   @page{margin:10mm}
 }
+/* ===== v186 宽屏自适应：桌面端字体整体放大 1.15 倍 + 首页三列网格（body.home3 门控，由 core.js render 按路由切换） ===== */
+@media(min-width:1100px){
+  body{font-size:16px}
+  input,select,textarea{font-size:16px}
+  #nav .tab{font-size:17px}
+  .card h3{font-size:18.5px}
+  .card h3 .sub{font-size:13.5px}
+  table.tb{font-size:15px}
+  .todo-item{font-size:16px}
+  .todo-item .meta{font-size:12.5px}
+  .btn{font-size:15px}
+  .btn.sm{font-size:13.5px}
+  .tag{font-size:12.5px}
+  .field label{font-size:13.5px}
+  .hero-greet{font-size:20.5px}
+  .hero-date{font-size:14px}
+  .hpill{font-size:15px}
+  .hpill b{font-size:16px}
+  .hqi{font-size:15px}
+  .cd-time{font-size:22px}
+  .statline>b{font-size:23px}
+  #bluefix .pill-date{font-size:13.5px}
+  #bluefix .brandt small{font-size:13.5px}
+  #cloudChip{font-size:13.5px}
+  #dockSub .dpill{font-size:14px}
+  .empty{font-size:15px}
+}
+@media(min-width:1100px){
+  body.home3 #bluefix,body.home3 #bluebody{width:calc(min(1720px,100vw - 48px))}
+  body.home3 .brandrow,body.home3 .navbar,body.home3 .hero{max-width:1720px}
+  body.home3 #main{width:calc(min(1720px,100vw - 48px));max-width:1720px;display:grid;grid-template-columns:repeat(3,1fr);gap:20px}
+  body.home3 #main>.grid2{display:contents}
+  body.home3 #main>.grid2>.card{margin-bottom:0}
+}
 </style>
 </head>
 <body>
@@ -343,7 +377,7 @@ break;case"<bookViews":;case"<bookViews>":;case"</bookViews>":break;case"<workbo
 window.ensurePptx=()=>new Promise((res,rej)=>{if(window.PptxGenJS)return res();const s=document.createElement("script");s.src="pptxgen.bundle.js";s.onload=()=>window.PptxGenJS?res():rej(new Error("组件异常"));s.onerror=()=>rej(new Error("未找到 pptxgen.bundle.js（PPT 组件需与页面同目录）"));document.head.appendChild(s);});</script>
 <script>
 "use strict";
-window.APP_VERSION="v185";
+window.APP_VERSION="v186";
 "use strict";
 /* ================= 工具 ================= */
 /* 版本号：由 build.py 注入 window.APP_VERSION，显示在顶栏标题下方 */
@@ -567,6 +601,8 @@ function render(keepScroll){
   /* v139：hero 问候条渲染进蓝卡 #heroHost，页面正文渲染进 #main，二者分离 */
   $("#heroHost").innerHTML=(typeof heroBar==="function"?heroBar():"");
   $("#main").innerHTML=(v?v():"");
+  /* v186 宽屏自适应门控：仅首页路由加 body.home3（三列网格+容器放宽），其他页面布局零影响 */
+  document.body.classList.toggle("home3",State.route==="home");
   const av=v&&v.after?v.after:null;
   window._lastAfter=av||null;
   if(av){try{av();}catch(e){console.error(e);toast("图表渲染异常："+e.message);}}
