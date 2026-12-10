@@ -343,7 +343,7 @@ break;case"<bookViews":;case"<bookViews>":;case"</bookViews>":break;case"<workbo
 window.ensurePptx=()=>new Promise((res,rej)=>{if(window.PptxGenJS)return res();const s=document.createElement("script");s.src="pptxgen.bundle.js";s.onload=()=>window.PptxGenJS?res():rej(new Error("组件异常"));s.onerror=()=>rej(new Error("未找到 pptxgen.bundle.js（PPT 组件需与页面同目录）"));document.head.appendChild(s);});</script>
 <script>
 "use strict";
-window.APP_VERSION="v184";
+window.APP_VERSION="v185";
 "use strict";
 /* ================= 工具 ================= */
 /* 版本号：由 build.py 注入 window.APP_VERSION，显示在顶栏标题下方 */
@@ -6927,7 +6927,7 @@ ACTIONS.kbExemptCls=async id=>{
 };
 /* v182：免考名单行解析——①分隔符切列（Tab/逗号/分号/空格均可）②单列时行尾数字视为班号（中文姓名不含数字）
    ③班号不符→姓名唯一时按现班自动匹配（旧名单/调班场景）④无同名→近形字建议（同长度恰差一字，错别字场景） */
-kbParseExemptLine=l=>{
+const kbParseExemptLine=l=>{
   const cells=l.split(/[\t,，;；\s]+/).map(c=>c.trim()).filter(Boolean);
   let nm=cells[0]||"",cls=cells.length>1?String(cells[1]).replace(/班/g,""):"";
   if(cells.length===1){
