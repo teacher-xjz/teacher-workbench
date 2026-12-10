@@ -1937,7 +1937,7 @@ var XLSX={};function make_xlsx_lib(a){a.version="0.18.5",a.style_version="1.2.0"
 </script>
 <script>
 "use strict";
-window.APP_VERSION="v181";
+window.APP_VERSION="v182";
 "use strict";
 /* ================= 工具 ================= */
 /* 版本号：由 build.py 注入 window.APP_VERSION，显示在顶栏标题下方 */
@@ -8251,7 +8251,7 @@ function kbSchemeBody(cur){
       <div class="frow"><div class="field" style="flex:1"><label>按学生标记（按班分组，点姓名即加入/移回；输入姓名过滤）</label>
         <input id="kbExemptQ" placeholder="输姓名过滤…" value="${escA(exemptQ)}">
         <div style="max-height:220px;overflow:auto;border:1px solid var(--line);border-radius:8px;margin-top:4px;padding:6px">
-        ${groupList.map(c=>`<div style="margin-bottom:6px"><b>${escA(c)}班</b> <button class="btn sm" data-act="kbExemptCls" data-id="${escA(c)}">全班加入</button><div style="display:flex;flex-wrap:wrap;gap:4px;margin-top:4px">${clsGroups[c].map(s=>{const k=s.name+"|"+s.cls;return `<span class="chip" data-act="kbExemptAdd" data-id="${escA(k)}" style="cursor:pointer;${exSet[k]?"opacity:.45;text-decoration:line-through":""}">${escA(s.name)}</span>`;}).join("")||'<span class="muted">（无匹配学生）</span>'}</div></div>`).join("")||'<div class="muted" style="padding:6px">无匹配学生</div>'}
+        ${groupList.map(c=>`<div style="margin-bottom:6px"><b>${escA(c)}班</b> <button class="btn sm" data-act="kbExemptCls" data-id="${escA(c)}">全班加入</button><div style="display:flex;flex-wrap:wrap;gap:4px;margin-top:4px">${clsGroups[c].map(s=>{const k=s.name+"|"+s.cls;return `<span class="chip" data-act="kbExemptAdd" data-id="${escA(k)}" style="cursor:pointer;${exSet[k]?"opacity:.45;text-decoration:line-through":""}">${escA(s.name)}</span>`;}).join("")||'<span class="muted">（无匹配学生）</span>'}</div></div>`).join("")||`<div class="muted" style="padding:6px">无匹配学生${exemptQ?`——过滤词「${escA(exemptQ)}」未命中任何姓名 <button class="btn sm" data-act="kbExemptQClear">清除过滤</button>`:"（考生表为空？）"}</div>`}
         </div></div></div>
     </details>
     ${exempt.length?`<div style="display:flex;flex-wrap:wrap;gap:4px;margin-top:8px">${exempt.map(k=>`<span class="chip" data-act="kbExemptDel" data-id="${escA(k)}" style="cursor:pointer" title="点击移回编排">🚫 ${escA(k.split("|")[0])}（${escA(k.split("|")[1]||"")}班） ×</span>`).join("")}</div>`:""}
@@ -8450,6 +8450,9 @@ ACTIONS.kbStuFromExam=()=>{
   const latest=exs.slice().sort((a,b)=>String(b.date||"").localeCompare(String(a.date||""))).find(e=>(e.rows||[]).some(r=>r.total!=null));
   openModal("从应考名单带出考生",`
     <div class="notice blue">v181：名单来源=<b>应考名单回放</b>（按今天；休学/退学/转校/22 班离校池自动排除）。「排名」=<b>方向内年级名次</b>（依据考试=${latest?esc(latest.name):"无"}，并列同分同名次）；选科组合按班级选科映射自动填，外语按学生标签。导入为<b>覆盖式</b>，已有免考标记若学生仍在名单中将保留。</div>
+    ${(typeof Sync!=="undefined"&&Sync.ghConn&&Sync.status==="on")
+      ?`<div class="notice blue">✅ 云端同步正常${Sync.lastSync?`（最近同步 ${esc(new Date(Sync.lastSync).toLocaleTimeString("zh-CN"))}）`:""}——本机即最新库。</div>`
+      :`<div class="notice blue">⚠️ <b style="color:#dc2626">云端同步未就绪</b>（状态：${esc(typeof Sync!=="undefined"?Sync.status:"无")}${typeof Sync!=="undefined"&&Sync.lastSync?`，最近同步 ${esc(new Date(Sync.lastSync).toLocaleTimeString("zh-CN"))}`:""}）。本机名单<b>可能落后于云端</b>（曾发生：本机缺 12-9 调班学生致编排漏人）。建议先核对顶部同步芯片为「已同步」再带出。</div>`}
     <div class="frow"><div class="field"><label>方向名次依据考试</label><select id="kbExamPick" class="searchbox">${exs.map(e=>`<option value="${e.id}"${latest&&e.id===latest.id?" selected":""}>${esc(e.name)}（${esc(e.date||"")}）</option>`).join("")}</select></div></div>`,
     `<button class="btn" data-act="closeModal">取消</button><button class="btn primary" id="kbExamOk">带出</button>`);
   $("#kbExamOk").onclick=async()=>{
@@ -8467,6 +8470,7 @@ ACTIONS.kbStuFromExam=()=>{
       rank:String(r[11]||""),school:"",grade:"",foreign:r[10]||"",kid:"",comboCode:""}));
     const newKeys={};cur.students.forEach(s=>{newKeys[s.name+"|"+s.cls]=1;});
     cur.exempt=(cur.exempt||[]).filter(k=>newKeys[k]);
+    if(State.kb)State.kb.exemptQ="";  /* v182：换名单后旧过滤词必然失效，清空防"无匹配学生"假象 */
     await putRec("arrangements",cur);
     closeModal();render();
     toast(`已带出 ${cur.students.length} 名考生（应考名单回放）· 免考标记保留 ${(cur.exempt||[]).length} 条`);
@@ -8512,28 +8516,99 @@ ACTIONS.kbExemptCls=async id=>{
   await putRec("arrangements",cur);render();
   toast(`「${c}班」全班加入免考 ${n} 人`);
 };
+/* v182：免考名单行解析——①分隔符切列（Tab/逗号/分号/空格均可）②单列时行尾数字视为班号（中文姓名不含数字）
+   ③班号不符→姓名唯一时按现班自动匹配（旧名单/调班场景）④无同名→近形字建议（同长度恰差一字，错别字场景） */
+kbParseExemptLine=l=>{
+  const cells=l.split(/[\t,，;；\s]+/).map(c=>c.trim()).filter(Boolean);
+  let nm=cells[0]||"",cls=cells.length>1?String(cells[1]).replace(/班/g,""):"";
+  if(cells.length===1){
+    const m=nm.match(/^([\u4e00-\u9fa5·]+?)(\d{1,3})$/);
+    if(m){nm=m[1];cls=m[2];}
+  }
+  return{nm,cls};
+};
 ACTIONS.kbExemptPaste=()=>{
   const cur=kbCur();if(!cur)return;
   const txt=($("#kbExemptTxt")||{}).value||"";
   const lines=txt.split(/\r?\n/).map(l=>l.trim()).filter(Boolean);
+  if(!lines.length){toast("请先粘贴免考名单");return;}
   const exSet={};(cur.exempt||[]).forEach(k=>exSet[k]=1);
-  let n=0;const unmatched=[];
+  const stuByName={};(cur.students||[]).forEach(s=>{const n=String(s.name||"").trim();(stuByName[n]=stuByName[n]||[]).push(s);});
+  const oldSet={};(cur.exempt||[]).forEach(k=>oldSet[k]=1);  /* v182：旧免考快照（确认期写入判据） */
+  const allNames=Object.keys(stuByName);
+  const ok=[],auto=[],sug=[],bad=[];
+  const dup={};  /* v182：本次粘贴行内去重（防同名重复行） */
   lines.forEach(l=>{
-    const cells=l.split(/[\t,，;；]+/).map(c=>c.trim()).filter(Boolean);
-    if(!cells.length)return;
-    const nm=cells[0];let cls=cells.length>1?String(cells[1]).replace(/班/g,""):"";
-    const cands=cur.students.filter(s=>String(s.name||"").trim()===nm);
-    if(!cands.length){unmatched.push(nm);return;}
-    let s=cls?cands.find(x=>String(x.cls)===cls||(normClsNum(x.cls)!=null&&normClsNum(x.cls)===num(cls))):null;
-    if(!s&&cls)s=cands.find(x=>String(x.cls).includes(String(cls)))||null;
-    if(!s&&cands.length===1)s=cands[0];
-    if(!s){unmatched.push(nm+"（"+(cls||"?")+"班）");return;}
-    const k=s.name+"|"+s.cls;
-    if(!exSet[k]){cur.exempt.push(k);exSet[k]=1;n++;}
+    const {nm,cls}=kbParseExemptLine(l);
+    if(!nm)return;
+    const cands=stuByName[nm]||[];
+    let hit=null,mode="ok";
+    if(cls){
+      hit=cands.find(x=>String(x.cls)===cls||(normClsNum(x.cls)!=null&&normClsNum(x.cls)===num(cls)))
+        ||cands.find(x=>String(x.cls).includes(String(cls)))||null;
+    }
+    if(!hit&&cands.length===1){
+      hit=cands[0];
+      mode=(cls&&String(hit.cls)!==String(cls))?"auto":"ok";
+    }
+    if(hit){
+      const k=hit.name+"|"+hit.cls;
+      if(!oldSet[k]&&!dup[k]){dup[k]=1;(mode==="auto"?auto:ok).push({s:hit,nm,cls});}
+      return;
+    }
+    if(cands.length>1){
+      bad.push({nm,cls,why:"考生表有 "+cands.length+" 个同名（"+cands.map(x=>(x.cls||"?")+"班").join("、")+"），名单班号"+(cls?"「"+cls+"」":"缺失")+"均不符，请人工确认"});
+      return;
+    }
+    /* 无精确同名 → 近形字候选：同长度恰差一字（杜柳渝→杜柳谕 / 荀思语→苟思语型错别字） */
+    const close=allNames.filter(n=>n!==nm&&n.length===nm.length&&[...n].filter((ch,i)=>ch!==nm[i]).length===1);
+    if(close.length===1){
+      const cc=stuByName[close[0]];
+      const pick=(cls&&(cc.find(x=>String(x.cls)===cls||normClsNum(x.cls)===num(cls))))||(cc.length===1?cc[0]:null);
+      const pk=pick?pick.name+"|"+pick.cls:null;
+      if(pick&&!oldSet[pk]&&!dup[pk]){dup[pk]=1;sug.push({nm,cls,pick});}
+      else if(pick)bad.push({nm,cls,why:"近形「"+close[0]+"」已在免考列表，无需重复加入"});
+      else bad.push({nm,cls,why:"考生表无此姓名；近形「"+close[0]+"」有 "+cc.length+" 人，无法唯一确定"});
+    }else if(close.length>1){
+      bad.push({nm,cls,why:"考生表无此姓名；近形候选多个："+close.slice(0,3).join("、")});
+    }else{
+      bad.push({nm,cls,why:"考生表中无此姓名（也无近形候选）"});
+    }
   });
-  putRec("arrangements",cur).then(()=>{render();});
-  toast(`已加入免考 ${n} 人`+(unmatched.length?`；未匹配 ${unmatched.length} 人：${unmatched.slice(0,10).join("、")}${unmatched.length>10?" 等":""}`:""));
+  if(!ok.length&&!auto.length&&!sug.length&&!bad.length){toast("未识别到有效行");return;}
+  const ckRows=(arr,cls2)=>arr.map(it=>{
+    const k=it.s.name+"|"+it.s.cls;
+    const diff=it.cls&&String(it.s.cls)!==String(it.cls);
+    return `<label style="display:flex;gap:6px;align-items:center;padding:3px 0"><input type="checkbox" class="${cls2}" data-id="${escA(k)}" checked> <b>${esc(it.s.name)}</b>（${esc(it.s.cls||"?")}班）${diff?`<span class="muted">名单写「${esc(it.nm)}${esc(it.cls)}班」→ 现${esc(it.s.cls)}班</span>`:""}</label>`;
+  }).join("");
+  const sugRows=sug.map(it=>{
+    const k=it.pick.name+"|"+it.pick.cls;
+    return `<label style="display:flex;gap:6px;align-items:center;padding:3px 0"><input type="checkbox" class="kbSugCk" data-id="${escA(k)}"> 名单「<b>${esc(it.nm)}${it.cls?esc(it.cls)+"班":""}」</b>→ 考生表中无此人，是否为 <b>${esc(it.pick.name)}</b>（${esc(it.pick.cls||"?")}班）？</label>`;
+  }).join("");
+  const badRows=bad.map(b=>`<div style="padding:3px 0">✗ <b>${esc(b.nm)}</b>${b.cls?"（"+esc(b.cls)+"班）":""}：${esc(b.why)}</div>`).join("");
+  openModal("免考名单解析结果",`
+    <div class="notice blue">共 ${lines.length} 行：<b>直接匹配 ${ok.length}</b> · 班号不符自动匹配 ${auto.length} · 近形建议 ${sug.length} · 未匹配 ${bad.length}。勾选确认后写入免考（随方案保存）。</div>
+    ${ok.length?`<h3 style="margin:8px 0 4px">✓ 直接匹配（${ok.length}）</h3>${ckRows(ok,"kbOkCk")}`:""}
+    ${auto.length?`<h3 style="margin:8px 0 4px">≈ 班号不符，按现班自动匹配（${auto.length}）</h3><div class="muted" style="margin-bottom:4px">名单班号与现班不符（旧名单/已调班），已按唯一同名匹配；如不是同一人请取消勾选</div>${ckRows(auto,"kbAutoCk")}`:""}
+    ${sug.length?`<h3 style="margin:8px 0 4px">⚠️ 近形字建议（${sug.length}）</h3><div class="muted" style="margin-bottom:4px">名单疑似错别字，默认不勾选，确认是此人再勾选加入</div>${sugRows}`:""}
+    ${bad.length?`<h3 style="margin:8px 0 4px">✗ 未匹配（${bad.length}）</h3><div class="muted" style="margin-bottom:4px">以下未写入，请修正名单写法后重新粘贴</div>${badRows}`:""}`,
+    `<button class="btn" data-act="closeModal">取消</button><button class="btn primary" id="kbExemptOk">确认加入免考</button>`);
+  $("#kbExemptOk").onclick=async()=>{
+    const picks=[];
+    document.querySelectorAll(".kbOkCk:checked,.kbAutoCk:checked,.kbSugCk:checked").forEach(i=>picks.push(i.dataset.id));
+    /* v182：确认期判据=旧免考快照 oldSet（解析期 dup 只管行内去重，不参与写入） */
+    const seen={};let n=0;
+    picks.forEach(k=>{
+      if(seen[k])return;seen[k]=1;
+      const s=(cur.students||[]).find(x=>x.name+"|"+x.cls===k);
+      if(s&&!oldSet[k]){cur.exempt.push(k);oldSet[k]=1;n++;}
+    });
+    await putRec("arrangements",cur);
+    closeModal();render();
+    toast(`已加入免考 ${n} 人`+(bad.length?`；${bad.length} 人未匹配（原因见解析说明，可修正名单后重试）`:""));
+  };
 };
+ACTIONS.kbExemptQClear=()=>{if(State.kb)State.kb.exemptQ="";render();};
 ACTIONS.kbRoomsPaste=()=>{
   openModal("粘贴考室值守表",`
     <div class="notice blue">每行一个考室，支持直接从 Word 值守表复制粘贴。识别列：<b>考室名称｜选科（如 物化生/物理化学生物，可空）｜位置｜容纳人数｜值守教师</b>，多余列（班级/考号区间）自动忽略。</div>
@@ -8736,7 +8811,7 @@ document.addEventListener("input",e=>{
 });
 document.addEventListener("change",e=>{
   const sel=e.target.closest("#kbSchemeSel");
-  if(sel){State.kb=State.kb||{};State.kb.schemeId=sel.value||null;render();return;}
+  if(sel){State.kb=State.kb||{};State.kb.schemeId=sel.value||null;State.kb.exemptQ="";render();return;}  /* v182：切方案清过滤词 */
   const c=e.target.closest("[data-kb-c]");
   if(c){
     const cur=kbCur();if(!cur)return;
