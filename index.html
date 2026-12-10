@@ -1937,7 +1937,7 @@ var XLSX={};function make_xlsx_lib(a){a.version="0.18.5",a.style_version="1.2.0"
 </script>
 <script>
 "use strict";
-window.APP_VERSION="v180";
+window.APP_VERSION="v181";
 "use strict";
 /* ================= 工具 ================= */
 /* 版本号：由 build.py 注入 window.APP_VERSION，显示在顶栏标题下方 */
@@ -8208,16 +8208,54 @@ function kbSchemeBody(cur){
   const tpl=cur.kidTpl||[];
   const tplWarn=kbTplWarnings(tpl);
   const stu=cur.students||[],rooms=cur.rooms||[];
+  /* v181：本次免考——cur.exempt 存「姓名|班级」键；免考学生编排剔除、灰显保留；名单随方案上云同步 */
+  const exempt=(cur.exempt||[]);
+  const exSet={};exempt.forEach(k=>exSet[k]=1);
+  const effN=stu.filter(s=>!exSet[s.name+"|"+s.cls]).length;
+  const _stIdx={};(State.data.students||[]).forEach(x=>{const n=String(x.name||"").trim();(_stIdx[n]=_stIdx[n]||[]).push(x);});
+  const tagCnt={};
+  stu.forEach(s=>{const same=_stIdx[s.name]||[];const pN=normClsNum(s.cls);
+    const rec=same.find(x=>normClsNum(x.cls)===pN)||same[0]||{};
+    String(rec.tags||"").split(/[,，、]/).forEach(t=>{t=t.trim();if(!t)return;
+      tagCnt[t]=tagCnt[t]||{n:0,un:0};const k=s.name+"|"+s.cls;
+      if(!exSet[k]){tagCnt[t].n++;tagCnt[t].un++;}});});
+  const tagBtns=Object.entries(tagCnt).filter(([t,v])=>v.un>0).sort((a,b)=>b[1].un-a[1].un)
+    .map(([t,v])=>`<span class="chip" data-act="kbExemptTag" data-id="${escA(t)}" style="cursor:pointer" title="把带此标签且未免考的 ${v.un} 人一键加入免考">${escA(t)} · 未免考 ${v.un}</span>`).join("")||'<span class="muted">考生暂无档案标签</span>';
+  const exemptQ=String((State.kb&&State.kb.exemptQ)||"").trim();
+  const clsGroups={};
+  stu.forEach(s=>{const k=s.name+"|"+s.cls;if(exemptQ&&!s.name.includes(exemptQ))return;
+    (clsGroups[s.cls||(s.combo||"未分班")]=clsGroups[s.cls||(s.combo||"未分班")]||[]).push(s);});
+  const groupList=Object.keys(clsGroups).sort((a,b)=>(Number(a)||999)-(Number(b)||999)||String(a).localeCompare(b,"zh"));
   return `
-  <div class="card"><h3>👥 考生<span class="sub">${stu.length} 人</span><span class="spacer"></span>
+  <div class="card"><h3>👥 考生<span class="sub">${stu.length} 人 · 免考 ${exempt.length} · 实际编排 ${effN}</span><span class="spacer"></span>
     <input type="file" id="kbStuFile" accept=".xlsx,.xls,.csv,.tsv" style="display:none">
     <button class="btn" data-act="kbStuUpload">📎 上传考生Excel</button>
-    <button class="btn" data-act="kbStuFromExam">📊 从考试成绩带出</button>
+    <button class="btn" data-act="kbStuFromExam">📊 从应考名单带出</button>
     <button class="btn" data-act="kbStuClear">清空</button></h3>
     <div class="notice blue">兼容两种格式：①上级「考生导入模板」（表头可不在第1行；<b>选科1/选科2/选科3</b> 三列全称自动拼接为组合）；②单列「组合/科目组合」。学号列（身份证号）按文本保存，不会丢位数。</div>
-    ${stu.length?`<div class="twrap"><table class="tb"><thead><tr><th>姓名</th><th>学号</th><th class="ctr">班级</th><th>组合</th><th class="ctr">上次排名</th><th>外语</th></tr></thead><tbody>
-    ${stu.slice(0,30).map(s=>`<tr><td><b>${esc(s.name)}</b></td><td class="muted">${escA(s.sid||"—")}</td><td class="ctr">${escA(s.cls)}</td><td>${esc(s.combo||"—")}</td><td class="ctr">${escA(s.rank||"—")}</td><td>${esc(s.foreign||"—")}</td></tr>`).join("")}
-    </tbody></table></div>${stu.length>30?`<div class="muted" style="margin-top:6px">仅显示前 30 人，共 ${stu.length} 人。</div>`:""}`:`<div class="empty">尚未录入考生。</div>`}</div>
+    ${stu.length?`<div class="twrap"><table class="tb"><thead><tr><th>姓名</th><th>学号</th><th class="ctr">班级</th><th>组合</th><th class="ctr">方向名次</th><th>外语</th></tr></thead><tbody>
+    ${stu.slice(0,30).map(s=>`<tr style="${exSet[s.name+"|"+s.cls]?"opacity:.45":""}"><td><b>${esc(s.name)}</b>${exSet[s.name+"|"+s.cls]?' <span class="tag t-orange">免考</span>':""}</td><td class="muted">${escA(s.sid||"—")}</td><td class="ctr">${escA(s.cls)}</td><td>${esc(s.combo||"—")}</td><td class="ctr">${escA(s.rank||"—")}</td><td>${esc(s.foreign||"—")}</td></tr>`).join("")}
+    </tbody></table></div>${stu.length>30?`<div class="muted" style="margin-top:6px">仅显示前 30 人，共 ${stu.length} 人。</div>`:""}`
+    :`<div class="empty">尚未录入考生——点「📊 从应考名单带出」一键导入。</div>`}</div>
+
+  ${stu.length?`<div class="card"><h3>🚫 本次不考<span class="sub">免考 ${exempt.length} 人 · 编排时自动排除 · 随方案保存</span><span class="spacer"></span>
+    ${exempt.length?`<button class="btn sm" data-act="kbExemptClear">全部移回</button>`:""}</h3>
+    <div class="notice blue">对账：应考 <b>${stu.length}</b> 人 − 本次免考 <b>${exempt.length}</b> 人 = 实际编排 <b>${effN}</b> 人　（免考学生灰显保留在考生表中，随时可移回）</div>
+    <details ${exempt.length?"open":""} class="lnsec"><summary>标记免考（单点 / 按标签 / 整班 / 粘贴名单）</summary>
+      <div class="frow" style="margin-top:8px"><div class="field" style="flex:1"><label>按标签批量加入（学生档案特长标签）</label>
+        <div style="display:flex;flex-wrap:wrap;gap:4px">${tagBtns}</div></div></div>
+      <div class="frow"><div class="field" style="flex:1"><label>粘贴免考名单（每行一个姓名，或「姓名 班级」，Tab/逗号/空格分隔均可）</label>
+        <textarea id="kbExemptTxt" style="min-height:64px" placeholder="张三&#10;李四	15&#10;王五，15班"></textarea>
+        <div class="muted" id="kbExemptInfo" style="margin-top:4px"></div></div>
+        <div class="field" style="flex:0"><label>&nbsp;</label><button class="btn" data-act="kbExemptPaste">批量加入</button></div></div>
+      <div class="frow"><div class="field" style="flex:1"><label>按学生标记（按班分组，点姓名即加入/移回；输入姓名过滤）</label>
+        <input id="kbExemptQ" placeholder="输姓名过滤…" value="${escA(exemptQ)}">
+        <div style="max-height:220px;overflow:auto;border:1px solid var(--line);border-radius:8px;margin-top:4px;padding:6px">
+        ${groupList.map(c=>`<div style="margin-bottom:6px"><b>${escA(c)}班</b> <button class="btn sm" data-act="kbExemptCls" data-id="${escA(c)}">全班加入</button><div style="display:flex;flex-wrap:wrap;gap:4px;margin-top:4px">${clsGroups[c].map(s=>{const k=s.name+"|"+s.cls;return `<span class="chip" data-act="kbExemptAdd" data-id="${escA(k)}" style="cursor:pointer;${exSet[k]?"opacity:.45;text-decoration:line-through":""}">${escA(s.name)}</span>`;}).join("")||'<span class="muted">（无匹配学生）</span>'}</div></div>`).join("")||'<div class="muted" style="padding:6px">无匹配学生</div>'}
+        </div></div></div>
+    </details>
+    ${exempt.length?`<div style="display:flex;flex-wrap:wrap;gap:4px;margin-top:8px">${exempt.map(k=>`<span class="chip" data-act="kbExemptDel" data-id="${escA(k)}" style="cursor:pointer" title="点击移回编排">🚫 ${escA(k.split("|")[0])}（${escA(k.split("|")[1]||"")}班） ×</span>`).join("")}</div>`:""}
+  </div>`:""}
 
   <div class="card"><h3>🏫 考室与值守<span class="sub">${rooms.length} 室 · 总容量 ${rooms.reduce((a,r)=>a+(num(r.capacity)||0),0)} 人</span><span class="spacer"></span>
     <input type="file" id="kbRoomsFile" accept=".xlsx,.xls,.csv,.tsv" style="display:none">
@@ -8364,6 +8402,8 @@ jwArrange.after=()=>{
   if(sep&&!sep._kbBound){sep._kbBound=true;sep.addEventListener("change",async()=>{
     const cur=kbCur();if(!cur)return;cur.kidSep=sep.value;await putRec("arrangements",cur);render();
   });}
+  const eq=document.getElementById("kbExemptQ");
+  if(eq&&!eq._kbBound){eq._kbBound=true;eq.oninput=()=>{State.kb.exemptQ=eq.value;renderKeep();const i=$("#kbExemptQ");if(i){i.focus();i.setSelectionRange(i.value.length,i.value.length);}};}
 };
 ACTIONS.kbNew=()=>{
   kbInitMeta();
@@ -8406,18 +8446,93 @@ ACTIONS.kbStuClear=async()=>{
 };
 ACTIONS.kbStuFromExam=()=>{
   const exs=examsSorted();
-  if(!exs.length){toast("还没有考试数据");return;}
-  openModal("从考试成绩带出考生",`
-    <div class="notice blue">取该考试全部学生的 姓名/学号/班级/年级排名；选科组合按有成绩的科目自动推断（物理/化学/生物/历史/政治/地理），无选科信息的科目不含在内。</div>
-    <div class="frow"><div class="field"><label>选择考试</label><select id="kbExamPick" class="searchbox">${exs.map(e=>`<option value="${e.id}">${esc(e.name)}（${esc(e.date||"")}）</option>`).join("")}</select></div></div>`,
+  if(!exs.length){toast("还没有考试数据（方向名次无依据，仍可导入，排名列留空）");}
+  const latest=exs.slice().sort((a,b)=>String(b.date||"").localeCompare(String(a.date||""))).find(e=>(e.rows||[]).some(r=>r.total!=null));
+  openModal("从应考名单带出考生",`
+    <div class="notice blue">v181：名单来源=<b>应考名单回放</b>（按今天；休学/退学/转校/22 班离校池自动排除）。「排名」=<b>方向内年级名次</b>（依据考试=${latest?esc(latest.name):"无"}，并列同分同名次）；选科组合按班级选科映射自动填，外语按学生标签。导入为<b>覆盖式</b>，已有免考标记若学生仍在名单中将保留。</div>
+    <div class="frow"><div class="field"><label>方向名次依据考试</label><select id="kbExamPick" class="searchbox">${exs.map(e=>`<option value="${e.id}"${latest&&e.id===latest.id?" selected":""}>${esc(e.name)}（${esc(e.date||"")}）</option>`).join("")}</select></div></div>`,
     `<button class="btn" data-act="closeModal">取消</button><button class="btn primary" id="kbExamOk">带出</button>`);
   $("#kbExamOk").onclick=async()=>{
-    const exam=examById($("#kbExamPick").value);if(!exam)return;
-    const cur=kbCur();if(!cur)return;
-    cur.students=kbStudentsFromExamRows(exam);
+    const cur=kbCur();
+    if(!cur){toast("请先新建或选中编排方案");return;}
+    const exam=examById($("#kbExamPick").value);
+    if(!exam){toast("请选择方向名次的依据考试");return;}
+    const P=(typeof buildRosterExport==="function")?buildRosterExport(todayStr()):null;
+    if(!P||!P.total){toast("应考名单为空——请检查学生名册与异动台账");return;}
+    const dirMap={};
+    const ce=(typeof computeExam==="function")?computeExam(exam):null;
+    ((ce&&ce.ranks)||[]).forEach(x=>{const rw=x.row||{};if(rw._grDir!=null)dirMap[String(rw.name||"").trim()+"|"+String(rw.cls||"")]=rw._grDir;});
+    cur.students=P.rows.map(r=>({name:r[3]||"",sid:String(r[4]||""),cls:String(r[2]||""),
+      combo:String(r[7]||"")+String(r[8]||"")+String(r[9]||""),
+      rank:String(r[11]||""),school:"",grade:"",foreign:r[10]||"",kid:"",comboCode:""}));
+    const newKeys={};cur.students.forEach(s=>{newKeys[s.name+"|"+s.cls]=1;});
+    cur.exempt=(cur.exempt||[]).filter(k=>newKeys[k]);
     await putRec("arrangements",cur);
-    closeModal();render();toast(`已带出 ${cur.students.length} 名考生`);
+    closeModal();render();
+    toast(`已带出 ${cur.students.length} 名考生（应考名单回放）· 免考标记保留 ${(cur.exempt||[]).length} 条`);
   };
+};
+/* ---------- v181：本次免考（单点/标签/整班/粘贴批量；存方案 exempt，随方案上云） ---------- */
+ACTIONS.kbExemptAdd=async id=>{
+  const cur=kbCur();if(!cur)return;
+  cur.exempt=cur.exempt||[];
+  const i=cur.exempt.indexOf(id);
+  if(i>=0)cur.exempt.splice(i,1);else cur.exempt.push(id);
+  await putRec("arrangements",cur);render();
+};
+ACTIONS.kbExemptDel=async id=>{
+  const cur=kbCur();if(!cur)return;
+  cur.exempt=(cur.exempt||[]).filter(k=>k!==id);
+  await putRec("arrangements",cur);render();
+};
+ACTIONS.kbExemptClear=async()=>{
+  const cur=kbCur();if(!cur)return;
+  const n=(cur.exempt||[]).length;if(!n)return;
+  if(!confirm(`把全部 ${n} 名免考学生移回编排？`))return;
+  cur.exempt=[];await putRec("arrangements",cur);render();toast(`已全部移回（${n} 人）`);
+};
+ACTIONS.kbExemptTag=async id=>{
+  const cur=kbCur();if(!cur)return;const tag=id;
+  const exSet={};(cur.exempt||[]).forEach(k=>exSet[k]=1);
+  const _stIdx={};(State.data.students||[]).forEach(x=>{const nm=String(x.name||"").trim();(_stIdx[nm]=_stIdx[nm]||[]).push(x);});
+  let n=0;
+  (cur.students||[]).forEach(s=>{const k=s.name+"|"+s.cls;if(exSet[k])return;
+    const same=_stIdx[String(s.name||"").trim()]||[];const pN=normClsNum(s.cls);
+    const rec=same.find(x=>normClsNum(x.cls)===pN)||same[0];
+    if(rec&&String(rec.tags||"").split(/[,，、]/).map(t=>t.trim()).includes(tag)){cur.exempt.push(k);n++;}});
+  await putRec("arrangements",cur);render();
+  toast(`按标签「${tag}」加入免考 ${n} 人`);
+};
+ACTIONS.kbExemptCls=async id=>{
+  const cur=kbCur();if(!cur)return;const c=id;
+  const exSet={};(cur.exempt||[]).forEach(k=>exSet[k]=1);
+  let n=0;
+  (cur.students||[]).forEach(s=>{const k=s.name+"|"+s.cls;
+    if(String(s.cls||"")===c&&!exSet[k]){cur.exempt.push(k);n++;}});
+  await putRec("arrangements",cur);render();
+  toast(`「${c}班」全班加入免考 ${n} 人`);
+};
+ACTIONS.kbExemptPaste=()=>{
+  const cur=kbCur();if(!cur)return;
+  const txt=($("#kbExemptTxt")||{}).value||"";
+  const lines=txt.split(/\r?\n/).map(l=>l.trim()).filter(Boolean);
+  const exSet={};(cur.exempt||[]).forEach(k=>exSet[k]=1);
+  let n=0;const unmatched=[];
+  lines.forEach(l=>{
+    const cells=l.split(/[\t,，;；]+/).map(c=>c.trim()).filter(Boolean);
+    if(!cells.length)return;
+    const nm=cells[0];let cls=cells.length>1?String(cells[1]).replace(/班/g,""):"";
+    const cands=cur.students.filter(s=>String(s.name||"").trim()===nm);
+    if(!cands.length){unmatched.push(nm);return;}
+    let s=cls?cands.find(x=>String(x.cls)===cls||(normClsNum(x.cls)!=null&&normClsNum(x.cls)===num(cls))):null;
+    if(!s&&cls)s=cands.find(x=>String(x.cls).includes(String(cls)))||null;
+    if(!s&&cands.length===1)s=cands[0];
+    if(!s){unmatched.push(nm+"（"+(cls||"?")+"班）");return;}
+    const k=s.name+"|"+s.cls;
+    if(!exSet[k]){cur.exempt.push(k);exSet[k]=1;n++;}
+  });
+  putRec("arrangements",cur).then(()=>{render();});
+  toast(`已加入免考 ${n} 人`+(unmatched.length?`；未匹配 ${unmatched.length} 人：${unmatched.slice(0,10).join("、")}${unmatched.length>10?" 等":""}`:""));
 };
 ACTIONS.kbRoomsPaste=()=>{
   openModal("粘贴考室值守表",`
@@ -8519,18 +8634,22 @@ ACTIONS.kbArrange=async id=>{
   if(!(cur.students||[]).length){toast("请先录入考生数据");return;}
   if(!(cur.rooms||[]).length){toast("请先录入考室");return;}
   const dup=kbTplDup(cur.kidTpl);if(dup){toast(dup);return;}
-  const sbc=kbGroupByCombo(cur.students);
-  const diff=kbComboDiff(sbc,{map:cur.comboMap,order:cur.comboOrder},cur.students);
-  if(diff.newCombos.length||diff.idleCombos.length){State.kb.diff={schemeId:cur.id,sbc};kbShowDiffModal(cur,diff);return;}
+  /* v181：免考学生不参与编排 */
+  const exSet={};(cur.exempt||[]).forEach(k=>exSet[k]=1);
+  const eff=(cur.students||[]).filter(s=>!exSet[s.name+"|"+s.cls]);
+  if(!eff.length){toast("全部考生都被标记免考——请先在「本次不考」里移回部分学生");return;}
+  const sbc=kbGroupByCombo(eff);
+  const diff=kbComboDiff(sbc,{map:cur.comboMap,order:cur.comboOrder},eff);
+  if(diff.newCombos.length||diff.idleCombos.length){State.kb.diff={schemeId:cur.id,sbc,eff};kbShowDiffModal(cur,diff,eff);return;}
   kbRun(cur,sbc);
 };
-function kbShowDiffModal(cur,diff){
+function kbShowDiffModal(cur,diff,eff){
   let html=`<div class="notice blue">检测到学生数据与组合配置存在差异，请确认后继续编排。</div>`;
   if(diff.newCombos.length){
     const total=kbComboNames({map:cur.comboMap,order:cur.comboOrder}).length;
     html+=`<h4 style="margin:10px 0 6px;font-size:14px">新增组合（学生数据中有，配置表中没有）</h4><table class="tb"><thead><tr><th class="ctr">添加</th><th>组合名称</th><th class="ctr">人数</th><th class="ctr">组合代码</th><th class="ctr">插入位置</th></tr></thead><tbody>`;
     diff.newCombos.forEach((c,i)=>{
-      const n=(cur.students||[]).filter(s=>s.combo===c).length;
+      const n=(eff||cur.students||[]).filter(s=>s.combo===c).length;
       const rec=diff.recommendCode(c);
       html+=`<tr><td class="ctr"><input type="checkbox" class="kb-new-check" data-name="${escA(c)}" checked></td>
       <td><b>${esc(c)}</b></td><td class="ctr">${n}</td>
@@ -8579,6 +8698,10 @@ function kbRun(cur,sbc){
 ACTIONS.kbExport=id=>{
   const cur=State.data.arrangements.find(a=>a.id===id);if(!cur||!cur.result){toast("请先编排");return;}
   const {rep,roomsTable,info}=kbExportRows(cur.result,State.meta.kbDef||{});
+  /* v181：免考名单写入使用说明表，考后可与实际缺考对账 */
+  const exemptN=(cur.exempt||[]).length;
+  if(exemptN){const nm=(cur.exempt||[]).map(k=>k.split("|")[0]+"（"+(k.split("|")[1]||"")+"班）");
+    info.push(["本次免考",exemptN+" 人："+nm.slice(0,15).join("、")+(nm.length>15?" 等":"")]);}
   const wb=XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet([["学校","年级","行政班","姓名","学号","考号","选科1","选科2","选科3","外语科目","考场号","座位号"],...rep]),"上报数据表");
   XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet([["考室名称","位置","容纳人数","监考教师","实际考生数","组合","考号范围","备注"],...roomsTable]),"考室安排");
