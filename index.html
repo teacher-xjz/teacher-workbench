@@ -1937,7 +1937,7 @@ var XLSX={};function make_xlsx_lib(a){a.version="0.18.5",a.style_version="1.2.0"
 </script>
 <script>
 "use strict";
-window.APP_VERSION="v179";
+window.APP_VERSION="v180";
 "use strict";
 /* ================= 工具 ================= */
 /* 版本号：由 build.py 注入 window.APP_VERSION，显示在顶栏标题下方 */
@@ -10442,7 +10442,7 @@ function jwDataio(){
       <button class="btn primary" data-act="gradeInfoExport">🗂️ 全年级学生信息（给年级领导）</button>
       <button class="btn" data-act="linesExportModal">🎯 线上/临界名单导出（按分数线 / 按位次）</button>
     </div>
-    <div class="muted" style="margin:6px 0 0 4px">应考名单=按基准日期回放（在异动记录页与考务组「应考名单」页签也可导出，含姓名/班级/身份证号三列）；全年级学生信息=双表 Excel：①在班学生花名册（全字段）②异动台账（含已离校/休学等全部记录），供年级领导掌握全局；线上/临界名单=两种划法（按分数线=固定本科线/特控线；按位次=自填名次区间）均可导出，也可在「成绩分析→重点关注」页导出。</div>`}
+    <div class="muted" style="margin:6px 0 0 4px">应考名单=按基准日期回放（在异动记录页与考务组「应考名单」页签也可导出，含姓名/班级/身份证号三列）；全年级学生信息=三表 Excel：①在班学生花名册（全字段）②异动台账（含已离校/休学等全部记录）③离校·休学学生（v179c 新增：22 班异动池全覆盖，无台账记录的也列出，两表合计=全部学生），供年级领导掌握全局；线上/临界名单=两种划法（按分数线=固定本科线/特控线；按位次=自填名次区间）均可导出，也可在「成绩分析→重点关注」页导出。</div>`}
 
     <h3 style="margin-top:14px">💾 备份 <span class="muted" style="font-size:12px">（系统级，全数据）</span></h3>
     <div class="frow" style="gap:10px;flex-wrap:wrap">
@@ -10540,7 +10540,9 @@ ACTIONS.ioTemplate=()=>{
   XLSX.writeFile(wb,"学生信息上传模板_"+todayStr()+".xlsx");
   toast("模板已下载（含填写说明）");
 };
-/* 全年级学生信息导出（给年级领导）：Sheet1 在班花名册（全字段）+ Sheet2 异动台账（含已离校等全部） */
+/* 全年级学生信息导出（给年级领导）：Sheet1 在班花名册（全字段）+ Sheet2 异动台账（含已离校等全部）
+   v179c：Sheet3「离校·休学学生」——非在班状态学生全字段输出（22 班异动池全覆盖，无台账记录的也列出），
+   Sheet1+Sheet3=全部学生一条不漏 */
 ACTIONS.gradeInfoExport=()=>{
   const stus=State.data.students||[],trs=(State.data.transfers||[]).slice();
   const inCls=["在读","借读生","旁听",""];
@@ -10548,8 +10550,13 @@ ACTIONS.gradeInfoExport=()=>{
     .sort((a,b)=>(Number(a.cls)||999)-(Number(b.cls)||999)||String(a.name).localeCompare(String(b.name),"zh"));
   const off=stus.length-on.length;
   const head1=["序号","班级","姓名","性别","身份证号","住宿","本人电话","父亲","父亲电话","母亲","母亲电话","家庭住址","在校状态","备注"];
-  const rows1=on.map((s,i)=>[i+1,s.cls||"",s.name||"",s.sex||"",s.idcard||"",s.boarding||"",s.phone||"",
-    s.father||"",s.fatherPhone||"",s.mother||"",s.motherPhone||"",s.address||"",s.status||"在读",s.note||""]);
+  const rowMap=(s,i)=>[i+1,s.cls||"",s.name||"",s.sex||"",s.idcard||"",s.boarding||"",s.phone||"",
+    s.father||"",s.fatherPhone||"",s.mother||"",s.motherPhone||"",s.address||"",s.status||"在读",s.note||""];
+  const rows1=on.map(rowMap);
+  /* v179c：非在班（已离校/已退学/已转校/休学/借读外校等）全字段，按状态+班级排序 */
+  const offStus=stus.filter(s=>!inCls.includes(String(s.status||"").trim()))
+    .sort((a,b)=>String(a.status||"").localeCompare(String(b.status||""))||(Number(a.cls)||999)-(Number(b.cls)||999)||String(a.name).localeCompare(String(b.name),"zh"));
+  const rows3=offStus.map(rowMap);
   const tmap={};TRANSFER_TYPES.forEach(t=>tmap[t[0]]=t[1]);
   const head2=["序号","姓名","班级","异动类型","异动日期","变动前","变动后","原因","备注"];
   const rows2=trs.sort((a,b)=>String(a.date||"").localeCompare(String(b.date||""))||String(a.name||"").localeCompare(String(b.name||""),"zh"))
@@ -10561,8 +10568,12 @@ ACTIONS.gradeInfoExport=()=>{
   const ws2=XLSX.utils.aoa_to_sheet([head2,...(rows2.length?rows2:[["","","（无异动记录）","","","","","",""]])]);
   ws2["!cols"]=[{wch:6},{wch:10},{wch:6},{wch:12},{wch:12},{wch:10},{wch:14},{wch:20},{wch:20}];
   XLSX.utils.book_append_sheet(wb,ws2,"异动台账");
+  /* v179c：Sheet3 离校·休学学生（22 班异动池全覆盖） */
+  const ws3=XLSX.utils.aoa_to_sheet([head1,...(rows3.length?rows3:[["","","（无非在班学生）","","","","","","","","","","",""]])]);
+  ws3["!cols"]=ws1["!cols"];
+  XLSX.utils.book_append_sheet(wb,ws3,"离校·休学学生");
   XLSX.writeFile(wb,"全年级学生信息_截至"+todayStr()+".xlsx");
-  toast(`已导出：在班 ${on.length} 人（另 ${off} 人休学/离校等仅入异动台账）· 异动 ${rows2.length} 条`);
+  toast(`已导出：在班 ${on.length} 人 · 离校/休学等 ${offStus.length} 人（Sheet3，含 22 班全部记录）· 异动 ${rows2.length} 条——两表合计=全部 ${stus.length} 人`);
 };
 ACTIONS.ioGoSet=()=>go("set");
 /* ==================== v79 一键生成汇报 PPT（浏览器内直接出，无AI） ==================== */
