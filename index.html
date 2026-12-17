@@ -393,7 +393,7 @@ break;case"<bookViews":;case"<bookViews>":;case"</bookViews>":break;case"<workbo
 window.ensurePptx=()=>new Promise((res,rej)=>{if(window.PptxGenJS)return res();const s=document.createElement("script");s.src="pptxgen.bundle.js";s.onload=()=>window.PptxGenJS?res():rej(new Error("组件异常"));s.onerror=()=>rej(new Error("未找到 pptxgen.bundle.js（PPT 组件需与页面同目录）"));document.head.appendChild(s);});</script>
 <script>
 "use strict";
-window.APP_VERSION="v190";
+window.APP_VERSION="v191";
 "use strict";
 /* ================= 工具 ================= */
 /* 版本号：由 build.py 注入 window.APP_VERSION，显示在顶栏标题下方 */
@@ -471,7 +471,7 @@ async function loadData(){
   State.meta=await DB.metaAll();
   for(const s of DB.stores)State.data[s]=await DB.all(s);
 }
-async function saveMeta(k,v){if(State.gradView){toast("📖 正在查阅历史届别（只读），写入已拦截");return;}State.meta[k]=v;(State.meta.metaTime=State.meta.metaTime||{})[k]=Date.now();await DB.metaSet(k,v);await DB.metaSet("metaTime",State.meta.metaTime);if(typeof Sync!=="undefined")Sync.noteChange(k);}
+async function saveMeta(k,v){if(State.gradView){toast("📖 正在查阅历史届别（只读），写入已拦截");return;}State.meta[k]=v;(State.meta.metaTime=State.meta.metaTime||{})[k]=Date.now();if(k==="settings"&&typeof examsStatsBump==="function")examsStatsBump(); /* v191：口径/达标线变了，考试统计缓存全部作废 */await DB.metaSet(k,v);await DB.metaSet("metaTime",State.meta.metaTime);if(typeof Sync!=="undefined")Sync.noteChange(k);}
 async function putRec(store,obj){if(State.gradView){toast("📖 正在查阅历史届别（只读），写入已拦截");return;}obj.id=obj.id||uid();obj._ut=Date.now();await DB.put(store,obj);const arr=State.data[store];const i=arr.findIndex(x=>x.id===obj.id);if(i>=0)arr[i]=obj;else arr.push(obj);if(typeof Sync!=="undefined"){if(store==="exams")Sync.examsChanged();else if(store==="comm"){if(typeof CommSync!=="undefined")CommSync.changed();}else Sync.noteChange(store);}}
 async function delRec(store,id){await DB.del(store,id);State.data[store]=State.data[store].filter(x=>x.id!==id);if(typeof Sync!=="undefined"){if(store==="exams")Sync.examsChanged();else if(store==="comm"){if(typeof CommSync!=="undefined")CommSync.changed();}else Sync.noteChange(store);}}
 function metaGet(k,def){return State.meta[k]!==undefined&&State.meta[k]!==null?State.meta[k]:def;}
@@ -4887,6 +4887,7 @@ const Grad={
       }
       this._mem={data:JSON.parse(JSON.stringify(State.data)),meta:JSON.parse(JSON.stringify(State.meta))};
       State.data=data;State.meta=meta;
+      if(typeof examsStatsBump==="function")examsStatsBump(); /* v191：整库切换为历史快照，统计缓存作废 */
       State.gradView={cohort,at:new Date().toLocaleString("zh-CN")};
       go("home");toast("📖 已进入「"+cohort+"」只读查阅（退出点横幅或右上角胶囊）",4000);
     }catch(e){toast("查阅失败："+((e&&e.message)||e),6000);}
@@ -4895,6 +4896,7 @@ const Grad={
   viewExit(){
     if(!this._mem)return;
     State.data=this._mem.data;State.meta=this._mem.meta;this._mem=null;State.gradView=null;
+    if(typeof examsStatsBump==="function")examsStatsBump(); /* v191：切回现届数据，统计缓存作废 */
     render();toast("已返回现届数据",2500);
   },
   /* ---------- 渲染钩子（横幅/胶囊/退出按钮，core.render 每次调用） ---------- */
@@ -5149,7 +5151,16 @@ function fullTotalStats(exam,rows){
   const bp=rateByDir(exam,rows,"pass"),te=rateByDir(exam,rows,"exc");
   return Object.assign({},t,{pass:bp?bp.rate:null,exc:te?te.rate:null,passYes:bp?bp.yes:0,passN:bp?bp.n:0,excYes:te?te.yes:0,excN:te?te.n:0});
 }
+/* v191 档案卡卡顿治理：computeExam 全站 31 处调用且无缓存——打开一张学生档案卡，
+   每场考试要完整重算两遍（排名/均分/班级统计，全年级千行级），上万行挤在点击瞬间跑完=卡顿。
+   「算一次记住」缓存：键=考试id+行数+数据版本号；任何成绩数据变动
+   （编辑/删除/导入/云端合并/恢复/归档/统计口径设置修改/届别查阅切换）都会 examsStatsBump()
+   作废整个缓存，保证永远与当前数据一致。缓存上限 80 场，超出整体清空防内存增长。 */
+let _ceCache=new Map(),_ceVer=0;
+function examsStatsBump(){_ceVer++;_ceCache.clear();}
 function computeExam(exam){
+  const key=((exam&&exam.id)||"")+":"+(exam&&exam.rows?exam.rows.length:0)+":"+_ceVer;
+  const hit=_ceCache.get(key);if(hit)return hit;
   const cls=classList(exam);
   const subjects=exam.subjects||[];
   const out={classes:[],grade:{},ranks:[],clsRanks:{}};
@@ -5200,6 +5211,8 @@ function computeExam(exam){
       topYes:lp!=null?rowsD.filter(r=>r.total>=lp).length:null,
       benLine:lb,teLine:lt,topLine:lp};
   });
+  _ceCache.set(key,out);
+  if(_ceCache.size>80)_ceCache.clear();
   return out;
 }
 function totalStats(exam,rows){
@@ -9973,7 +9986,7 @@ const Sync={
   /* ===== 兼容别名（成绩通道沿用旧存取） ===== */
   examsRev(){return this.chRev(this.CH[2]);},
   setExamsRev(n){this.setChRev(this.CH[2],n);},
-  examsChanged(){this._setExamsDirty(this.CH[2],true);this.noteChange("exams");},
+  examsChanged(){if(typeof examsStatsBump==="function")examsStatsBump(); /* v191：成绩改动 → 统计缓存作废 */this._setExamsDirty(this.CH[2],true);this.noteChange("exams");},
   _setExamsDirty(ch,on){this.setChDirty(ch,on);},
   /* ===== v138 按考试分片存储 =====
      成绩数据.json 主文件只存「未归档考试 + 归档索引」，每场归档考试独立文件（成绩归档_<id>.json，
@@ -10004,6 +10017,7 @@ const Sync={
     const rids=new Set(remote.map(e=>e.id));
     const localArch=(State.data.exams||[]).filter(e=>e&&e.arch&&!rids.has(e.id));
     State.data.exams=remote.concat(localArch);
+    if(typeof examsStatsBump==="function")examsStatsBump(); /* v191：成绩数据被云端接管，统计缓存作废 */
   },
   /* 补拉缺失的归档考试（幂等：本机有数据且有指纹 → 秒过；失败不缓存指纹 → 下轮自动重试） */
   async _exSyncArchives(list){
@@ -10034,7 +10048,7 @@ const Sync={
         }else{failed++;try{console.warn("[同步] 归档文件内容与索引不符：",a.file);}catch(_e){}}
       }catch(e){failed++;try{console.warn("[同步] 归档考试下载失败（稍后自动重试）：",a.file,(e&&e.message)||e);}catch(_e){}}
     }
-    if(added){await this.persistAll();toast("📦 已从云端补齐 "+added+" 场归档考试");}
+    if(added){if(typeof examsStatsBump==="function")examsStatsBump(); /* v191：归档考试补拉入库，统计缓存作废 */await this.persistAll();toast("📦 已从云端补齐 "+added+" 场归档考试");}
     if(failed){
       const now=Date.now();
       if(now-(this._archFailAt||0)>300000){this._archFailAt=now;toast("⚠️ "+failed+" 场归档考试下载失败（网络不稳），稍后自动重试",6000);}
@@ -10203,6 +10217,7 @@ const Sync={
     return p;
   },
   async applyChannel(ch,p,merge){
+    if(typeof examsStatsBump==="function")examsStatsBump(); /* v191：云端合并可能带入成绩/口径变化，先作废统计缓存（幂等，多作废一次只是多算一遍） */
     let changed=false;
     if(ch.mode==="replace"){this._exApplyMain(p.exams);return true;}
     const hasMeta=ch.meta&&ch.meta.length;
@@ -10241,6 +10256,7 @@ const Sync={
   },
   /* ===== 全量形状（手动备份/迁移期旧主文件）：沿用 v50-v113 合并算法 ===== */
   applyPayload(p,merge){
+    if(typeof examsStatsBump==="function")examsStatsBump(); /* v191：全量导入/恢复，统计缓存作废 */
     if(!merge){
       State.meta=p.meta||{};
       for(const s of DB.stores){
