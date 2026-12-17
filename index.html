@@ -5,7 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <title>教师工作台 · 高2025级</title>
 <link rel="icon" href="favicon.ico">
-<link rel="apple-touch-icon" href="favicon-32.png">
+<link rel="icon" type="image/png" sizes="192x192" href="favicon-192.png">
+<link rel="apple-touch-icon" sizes="180x180" href="favicon-180.png">
 <meta name="theme-color" content="#16337A">
 <style>
 :root{
@@ -392,7 +393,7 @@ break;case"<bookViews":;case"<bookViews>":;case"</bookViews>":break;case"<workbo
 window.ensurePptx=()=>new Promise((res,rej)=>{if(window.PptxGenJS)return res();const s=document.createElement("script");s.src="pptxgen.bundle.js";s.onload=()=>window.PptxGenJS?res():rej(new Error("组件异常"));s.onerror=()=>rej(new Error("未找到 pptxgen.bundle.js（PPT 组件需与页面同目录）"));document.head.appendChild(s);});</script>
 <script>
 "use strict";
-window.APP_VERSION="v187";
+window.APP_VERSION="v188";
 "use strict";
 /* ================= 工具 ================= */
 /* 版本号：由 build.py 注入 window.APP_VERSION，显示在顶栏标题下方 */
@@ -989,7 +990,7 @@ function openCrudModal(btn){
     if(store==="students"&&id&&rec.name&&obj.name&&obj.name!==rec.name){
       const n=await propagateStudentRename(rec.name,obj.name,obj.cls,rec.cls);
       await putRec(store,obj);closeModal();render();
-      toast(n?`已保存并全库联动：${n} 处「${rec.name}」同步更名（含历次成绩行），纠错规则已自动登记`:"已保存（该姓名在其他记录中无关联条目）");
+      toast(n?`已保存并全库联动：${n.n} 处「${rec.name}」同步更名（含历次成绩行），纠错规则已自动登记`+(n.nArc?`；注意：${n.nArc} 场已归档考试因改名自动解除归档，请到「考试与成绩」重新归档`:""):"已保存（该姓名在其他记录中无关联条目）");
       return;
     }
     await putRec(store,obj);
@@ -1008,10 +1009,11 @@ function openCrudModal(btn){
 async function propagateStudentRename(oldName,newName,clsNew,clsOld){
   const inCls=c=>{if(c==null||c==="")return true;
     const a=normClsNum(c);return [clsNew,clsOld].some(k=>k!=null&&k!==""&&(String(c)===String(k)||a===normClsNum(k)));};
-  let n=0;
+  let n=0,nArc=0;
   for(const e of State.data.exams){let ch=false;(e.rows||[]).forEach(r=>{
     if(r.name===oldName&&inCls(r.cls)){r.name=newName;ch=true;n++;}});
-    if(ch)await putRec("exams",e);}
+    /* v188：归档考试数据被改名会使其归档文件过时 → 自动解除归档（与同步对账逻辑一致）并计数提醒用户重新归档 */
+    if(ch){if(e.arch){delete e.arch;delete e.archFile;delete e.archAt;nArc++;}await putRec("exams",e);}}
   for(const t of State.data.transfers||[]){
     if(t.name===oldName&&inCls(t.cls)){t.name=newName;t._ut=Date.now();await putRec("transfers",t);n++;}}
   for(const d of State.data.duties||[]){
@@ -1028,7 +1030,7 @@ async function propagateStudentRename(oldName,newName,clsNew,clsOld){
     if(!s.nameAlias[oldName]&&!Object.values(s.nameAlias).includes(oldName)){
       s.nameAlias[oldName]=newName;await saveMeta("settings",s);}
   }catch(e){}
-  return n;
+  return {n:n,nArc:nArc};
 }
 function fHtml(f,val){
   const id="mf_"+f.k,lab=`<label for="${id}">${f.label}${f.req?" *":""}</label>`;
@@ -4841,9 +4843,11 @@ ACTIONS.archExam=async id=>{
   }catch(err){
     Sync.status=Sync.ghConn?"on":"off";Sync.updateChip();
     const m=(err&&err.message)||String(err);
-    toast(m==="EXISTS"
-      ?"云端已存在该考试的归档文件（此前可能归档过）。本机数据未变动，该考试仍在主文件中正常使用。"
-      :"归档失败："+m+"（本机数据未变动）",6000);
+    toast(m.indexOf("已取消")===0
+      ?m
+      :m==="EXISTS"
+        ?"云端已存在该考试的归档文件（此前可能归档过）。本机数据未变动，该考试仍在主文件中正常使用。"
+        :"归档失败："+m+"（本机数据未变动）",6000);
   }
   render();
 };
@@ -9633,7 +9637,16 @@ const Sync={
     const copy=Object.assign({},e);delete copy.arch;delete copy.archFile;delete copy.archAt;delete copy._gr;delete copy._cr;
     copy.rows=(e.rows||[]).map(r=>{const c=Object.assign({},r);delete c._gr;delete c._cr;return c;});
     const p={app:this.EX_ARC_APP,device:this.device,rev:1,savedAt:new Date().toISOString(),exam:copy};
-    const sha=await this._createFileOnce(name,p,"成绩归档");
+    /* v188：云端已存在旧归档文件（如改名联动解除归档留下的旧数据孤儿文件）
+       → 确认后用当前数据覆盖（用户显式触发的一次写入，不违反「同步永不重传」本意） */
+    let sha=null;
+    const _ast=await this._statFile(name).catch(()=>null);
+    if(_ast){
+      if(!confirm("云端已存在该考试的旧归档文件（此前归档的旧数据）。\n\n是否用当前数据覆盖旧归档？\n· 覆盖：归档文件更新为当前最新数据；\n· 取消：本次归档不执行，云端旧文件保留。"))throw new Error("已取消（云端旧归档文件保留）");
+      sha=await this._writeFile(name,p,_ast.sha,"成绩归档");
+    }else{
+      sha=await this._createFileOnce(name,p,"成绩归档");
+    }
     if(!sha)throw new Error("云端未返回归档文件指纹");
     e.arch=1;e.archFile=name;e.archAt=Date.now();
     await DB.put("exams",e);
