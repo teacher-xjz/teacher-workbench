@@ -393,7 +393,7 @@ break;case"<bookViews":;case"<bookViews>":;case"</bookViews>":break;case"<workbo
 window.ensurePptx=()=>new Promise((res,rej)=>{if(window.PptxGenJS)return res();const s=document.createElement("script");s.src="pptxgen.bundle.js";s.onload=()=>window.PptxGenJS?res():rej(new Error("组件异常"));s.onerror=()=>rej(new Error("未找到 pptxgen.bundle.js（PPT 组件需与页面同目录）"));document.head.appendChild(s);});</script>
 <script>
 "use strict";
-window.APP_VERSION="v189";
+window.APP_VERSION="v190";
 "use strict";
 /* ================= 工具 ================= */
 /* 版本号：由 build.py 注入 window.APP_VERSION，显示在顶栏标题下方 */
@@ -447,6 +447,19 @@ const DB={
   clear(store){if(State.gradView)throw new Error("届别查阅模式（只读）");return new Promise((res,rej)=>{const r=this.tx(store,"readwrite").clear();r.onsuccess=()=>res();r.onerror=()=>rej(r.error);});},
   metaAll(){return new Promise((res,rej)=>{const r=this.tx("meta","readonly").getAll();r.onsuccess=()=>{const o={};(r.result||[]).forEach(m=>o[m.key]=m.val);res(o);};r.onerror=()=>rej(r.error);});},
   metaSet(key,val){if(State.gradView)throw new Error("届别查阅模式（只读）");return new Promise((res,rej)=>{const r=this.tx("meta","readwrite").put({key,val});r.onsuccess=()=>res();r.onerror=()=>rej(r.error);});},
+  /* v190 同步提速：整库单事务批量写入（原逐条 put=几千个小事务排队，同步期间拖慢界面） */
+  putBulk(store,arr){if(State.gradView)throw new Error("届别查阅模式（只读）");return new Promise((res,rej)=>{
+    let tx;try{tx=this.db.transaction(store,"readwrite");}catch(e){rej(e);return;}
+    const os=tx.objectStore(store);
+    try{os.clear();(arr||[]).forEach(r=>os.put(r));}catch(e){rej(e);return;}
+    tx.oncomplete=()=>res();tx.onerror=()=>rej(tx.error||new Error("批量写入失败"));tx.onabort=()=>rej(tx.error||new Error("批量写入事务中止"));
+  });},
+  metaBulk(pairs){if(State.gradView)throw new Error("届别查阅模式（只读）");return new Promise((res,rej)=>{
+    let tx;try{tx=this.db.transaction("meta","readwrite");}catch(e){rej(e);return;}
+    const os=tx.objectStore("meta");
+    try{(pairs||[]).forEach(p=>os.put(p));}catch(e){rej(e);return;}
+    tx.oncomplete=()=>res();tx.onerror=()=>rej(tx.error||new Error("配置批量写入失败"));tx.onabort=()=>rej(tx.error||new Error("配置批量写入事务中止"));
+  });},
 };
 /* ================= 全局状态 ================= */
 const State={
@@ -705,7 +718,19 @@ document.addEventListener("click",e=>{
   const act=el.dataset.act,id=el.dataset.id;
   /* v117 访客模式：白名单之外的一切动作（导入/导出/编辑/备份恢复/退出访客）一律拦截 */
   if(visitorView()&&!VISITOR_OK_ACTS.has(act)){toast("访客模式：该操作不可用");return;}
-  const fn=(ACTIONS[act]);if(fn){e.preventDefault();fn(id,el);}
+  const fn=(ACTIONS[act]);if(!fn)return;
+  e.preventDefault();
+  /* v190 同步提速：异步动作点击即进入忙碌态（按钮锁定+「处理中…」），完成自动恢复——
+     根治「点了没反应→反复点→请求排队更慢」；动作内部会 render() 重建 DOM 时按钮节点已销毁，恢复自动跳过 */
+  const r=fn(id,el);
+  if(r&&typeof r.finally==="function"&&el.tagName==="BUTTON"&&!el.disabled){
+    el.disabled=true;
+    const orig=el.innerHTML,cls=el.className;
+    el.innerHTML="⏳ 处理中…";
+    r.finally(()=>{
+      if(document.body.contains(el)){el.innerHTML=orig;el.className=cls;el.disabled=false;}
+    });
+  }
 });
 /* ================= 弹窗 ================= */
 function openModal(title,body,foot){
@@ -10449,19 +10474,31 @@ const Sync={
       }
     },1200);
   },
-  /* ===== 每分钟探测：逐通道取 sha，变了才下载合并（合并通道自动融合，_ut 新者胜幂等安全） ===== */
+  /* ===== 每分钟探测：取各通道 sha，变了才下载合并（合并通道自动融合，_ut 新者胜幂等安全）
+     v190 提速：先一轮【并行】探测七个通道指纹（原逐个串行=国内网络 7~15 秒起步）；
+     有变化的才逐个下载合并——合并仍串行保序，幂等安全语义与原逻辑完全一致 */
   async checkRemote(){
     if(State.gradView)return; /* v189 届别查阅：不能让云端现届数据覆盖快照视图 */
     if(this.ghConn&&!this.ghChecking){
       this.ghChecking=true;
       try{
-        for(const ch of this.activeChannels()){
+        const chs=this.activeChannels();
+        const stats=await Promise.all(chs.map(async ch=>{
+          try{
+            const st=await this._statFile(ch.file);
+            if(this._authErr){this._authErr=false;this._ghErr=null;} /* v136：令牌恢复探测成功即清除认证错误 */
+            return{ch,st,err:null};
+          }catch(e){return{ch,st:null,err:e};}
+        }));
+        for(const it of stats){
+          const ch=it.ch;
           /* v136 单通道容错：一个通道失败不中断其余通道（失败通道 applied 不写→下轮自动重试） */
           try{
-          this._failSet&&this._failSet.delete(ch.key);
+          if(it.err)throw it.err;
           /* 401/403/网络错误必须浮出（让用户看到"令牌无效"），只有 404 由 _statFile 返回 null 表示 */
-          const st=await this._statFile(ch.file);
-          if(this._authErr){this._authErr=false;this._ghErr=null;} /* v136：令牌恢复探测成功即清除认证错误 */
+          const st=it.st;
+          if(this._authErr){this._authErr=false;this._ghErr=null;}
+          this._failSet&&this._failSet.delete(ch.key);
           if(!st){continue;}
           const cached=this.chSha(ch),applied=this.chApplied(ch);
           if(st.sha===cached&&st.sha===applied)continue; /* 指纹没变且已应用 → 跳过 */
@@ -10506,15 +10543,15 @@ const Sync={
       finally{this.ghChecking=false;}
     }
   },
+  /* v190 提速：整库单事务批量写（DB.putBulk，几千次小事务→每库 1 个事务），
+     库之间让出主线程 —— 同步期间点页面不再卡顿 */
   async persistAll(){
     for(const s of DB.stores){
-      await DB.clear(s);
-      for(const r of (State.data[s]||[]))await DB.put(s,r);
+      await DB.putBulk(s,State.data[s]||[]);
+      await new Promise(r=>setTimeout(r,0));
     }
-    for(const k in State.meta){
-      if(k==="syncDir")continue;
-      try{await DB.metaSet(k,State.meta[k]);}catch(e){}
-    }
+    const pairs=[];for(const k in State.meta){if(k==="syncDir")continue;pairs.push({key:k,val:State.meta[k]});}
+    if(pairs.length){try{await DB.metaBulk(pairs);}catch(e){}}
   },
   updateChip(msg){
     const el=document.getElementById("cloudChip");if(!el)return;
@@ -10669,16 +10706,37 @@ const Sync={
     if(!r.ok)return null;
     try{const j=await r.json();return{sizeKB:j.size|0,pushedAt:j.pushed_at};}catch(e){return null;}
   },
+  /* v190 提速：一次 git trees 请求拿到全仓库文件大小（原逐文件 stat=主文件+归档几十次串行往返）；
+     trees 失败自动退回老的逐文件 stat，显示效果不变 */
   async ghFileSizes(){
     const out={files:[],repo:0};
-    for(const ch of this.CH){try{const a=await this._statFile(ch.file);out.files.push({label:ch.label,file:ch.file,size:a?a.size:0});}catch(e){out.files.push({label:ch.label,file:ch.file,size:0});}}
-    try{if(typeof CommSync!=="undefined"&&!this.visitorRO()){const a=await this._statFile(CommSync.FILE);out.files.push({label:"家校沟通",file:CommSync.FILE,size:a?a.size:0});}}catch(e){}
-    /* v138：归档文件占用（索引来自本机归档标记，逐个 stat，缺失/失败显示 —） */
+    let tree=null;
+    try{
+      const c=this.ghCfg;
+      for(const ref of ["HEAD","main","master"]){
+        const r=await this.ghFetch("https://api.github.com/repos/"+c.owner+"/"+c.repo+"/git/trees/"+ref+"?recursive=1",{headers:this.ghHeaders(),cache:"no-store"});
+        if(!r.ok)continue;
+        const j=await r.json();
+        if(j&&j.tree){tree={};j.tree.forEach(t=>{if(t.type==="blob")tree[t.path]=t.size|0;});break;}
+      }
+    }catch(e){}
+    const szOf=f=>(tree&&tree[f]!==undefined)?tree[f]:null;
+    for(const ch of this.CH){
+      const s=szOf(ch.file);
+      if(s!==null)out.files.push({label:ch.label,file:ch.file,size:s});
+      else{try{const a=await this._statFile(ch.file);out.files.push({label:ch.label,file:ch.file,size:a?a.size:0});}catch(e){out.files.push({label:ch.label,file:ch.file,size:0});}}
+    }
+    if(typeof CommSync!=="undefined"&&!this.visitorRO()){
+      const s=szOf(CommSync.FILE);
+      if(s!==null)out.files.push({label:"家校沟通",file:CommSync.FILE,size:s});
+      else{try{const a=await this._statFile(CommSync.FILE);out.files.push({label:"家校沟通",file:CommSync.FILE,size:a?a.size:0});}catch(e){}}
+    }
     if(!this.visitorRO()){
       for(const e of (State.data.exams||[])){
         if(!e||!e.arch||!e.archFile)continue;
-        try{const a=await this._statFile(e.archFile);out.files.push({label:"归档·"+(e.name||e.id),file:e.archFile,size:a?a.size:0});}
-        catch(e2){out.files.push({label:"归档·"+(e.name||e.id),file:e.archFile,size:0});}
+        const s=szOf(e.archFile);
+        if(s!==null)out.files.push({label:"归档·"+(e.name||e.id),file:e.archFile,size:s});
+        else{try{const a=await this._statFile(e.archFile);out.files.push({label:"归档·"+(e.name||e.id),file:e.archFile,size:a?a.size:0});}catch(e2){out.files.push({label:"归档·"+(e.name||e.id),file:e.archFile,size:0});}}
       }
     }
     try{const r=await this.ghRepoInfo();out.repo=r?r.sizeKB:0;}catch(e){}
@@ -10828,8 +10886,13 @@ ACTIONS.ghUploadNow=async()=>{
   if(!Sync.ghConn){toast("未连接云端同步");return;}
   if(Sync.visitorRO()){toast("访客只读模式：上传已停用");return;}
   Sync.status="sync";Sync.updateChip();
+  toast("⬆️ 正在对齐并上传…（按钮已锁定，完成会提示）");
   try{
-    for(const ch of Sync.activeChannels())await Sync._initChannel(ch); /* 上传前先对齐云端（v44 保护） */
+    /* v190 提速：上传前对齐云端改为七通道【并行】探测下载（各通道库互不相交，安全） */
+    await Promise.all(Sync.activeChannels().map(async ch=>{
+      try{await Sync._initChannel(ch);}
+      catch(e){Sync._chFail(ch,e);} /* v136 同款单通道容错：一个失败不拖垮其余 */
+    }));
     if(!Sync._anyDirty()){toast("✅ 本机与云端已一致，无需上传");Sync.status="on";Sync.updateChip();render();return;}
     await Sync._pushDirty();
     toast("✅ 已上传到 GitHub 私有仓库");
@@ -10965,6 +11028,8 @@ ACTIONS.ghForcePull=async()=>{
 ACTIONS.syncExport=()=>Sync.manualExport();
 ACTIONS.syncImport=()=>Sync.manualImport();
 ACTIONS.syncCheckNow=async()=>{
+  /* v190：后台每分钟轮询正在进行时，手动点击不再干等整轮完成（提示后立即返回） */
+  if(Sync.ghChecking){toast("云端检查正在进行中，请稍候…");return;}
   await Sync.checkRemote();
   toast(Sync.ghConn?"✅ 已检查：各域与云端对齐（有更新已自动合并）":"尚未连接云端同步");
 };
