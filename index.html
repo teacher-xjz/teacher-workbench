@@ -393,7 +393,7 @@ break;case"<bookViews":;case"<bookViews>":;case"</bookViews>":break;case"<workbo
 window.ensurePptx=()=>new Promise((res,rej)=>{if(window.PptxGenJS)return res();const s=document.createElement("script");s.src="pptxgen.bundle.js";s.onload=()=>window.PptxGenJS?res():rej(new Error("组件异常"));s.onerror=()=>rej(new Error("未找到 pptxgen.bundle.js（PPT 组件需与页面同目录）"));document.head.appendChild(s);});</script>
 <script>
 "use strict";
-window.APP_VERSION="v188";
+window.APP_VERSION="v189";
 "use strict";
 /* ================= 工具 ================= */
 /* 版本号：由 build.py 注入 window.APP_VERSION，显示在顶栏标题下方 */
@@ -442,11 +442,11 @@ const DB={
     rq.onerror=e=>rej(e.target.error);});},
   tx(store,mode){return this.db.transaction(store,mode).objectStore(store);},
   all(store){return new Promise((res,rej)=>{const r=this.tx(store,"readonly").getAll();r.onsuccess=()=>res(r.result||[]);r.onerror=()=>rej(r.error);});},
-  put(store,obj){return new Promise((res,rej)=>{const r=this.tx(store,"readwrite").put(obj);r.onsuccess=()=>res(obj);r.onerror=()=>rej(r.error);});},
-  del(store,id){return new Promise((res,rej)=>{const r=this.tx(store,"readwrite").delete(id);r.onsuccess=()=>res();r.onerror=()=>rej(r.error);});},
-  clear(store){return new Promise((res,rej)=>{const r=this.tx(store,"readwrite").clear();r.onsuccess=()=>res();r.onerror=()=>rej(r.error);});},
+  put(store,obj){if(State.gradView)throw new Error("届别查阅模式（只读）");return new Promise((res,rej)=>{const r=this.tx(store,"readwrite").put(obj);r.onsuccess=()=>res(obj);r.onerror=()=>rej(r.error);});},
+  del(store,id){if(State.gradView)throw new Error("届别查阅模式（只读）");return new Promise((res,rej)=>{const r=this.tx(store,"readwrite").delete(id);r.onsuccess=()=>res();r.onerror=()=>rej(r.error);});},
+  clear(store){if(State.gradView)throw new Error("届别查阅模式（只读）");return new Promise((res,rej)=>{const r=this.tx(store,"readwrite").clear();r.onsuccess=()=>res();r.onerror=()=>rej(r.error);});},
   metaAll(){return new Promise((res,rej)=>{const r=this.tx("meta","readonly").getAll();r.onsuccess=()=>{const o={};(r.result||[]).forEach(m=>o[m.key]=m.val);res(o);};r.onerror=()=>rej(r.error);});},
-  metaSet(key,val){return new Promise((res,rej)=>{const r=this.tx("meta","readwrite").put({key,val});r.onsuccess=()=>res();r.onerror=()=>rej(r.error);});},
+  metaSet(key,val){if(State.gradView)throw new Error("届别查阅模式（只读）");return new Promise((res,rej)=>{const r=this.tx("meta","readwrite").put({key,val});r.onsuccess=()=>res();r.onerror=()=>rej(r.error);});},
 };
 /* ================= 全局状态 ================= */
 const State={
@@ -458,8 +458,8 @@ async function loadData(){
   State.meta=await DB.metaAll();
   for(const s of DB.stores)State.data[s]=await DB.all(s);
 }
-async function saveMeta(k,v){State.meta[k]=v;(State.meta.metaTime=State.meta.metaTime||{})[k]=Date.now();await DB.metaSet(k,v);await DB.metaSet("metaTime",State.meta.metaTime);if(typeof Sync!=="undefined")Sync.noteChange(k);}
-async function putRec(store,obj){obj.id=obj.id||uid();obj._ut=Date.now();await DB.put(store,obj);const arr=State.data[store];const i=arr.findIndex(x=>x.id===obj.id);if(i>=0)arr[i]=obj;else arr.push(obj);if(typeof Sync!=="undefined"){if(store==="exams")Sync.examsChanged();else if(store==="comm"){if(typeof CommSync!=="undefined")CommSync.changed();}else Sync.noteChange(store);}}
+async function saveMeta(k,v){if(State.gradView){toast("📖 正在查阅历史届别（只读），写入已拦截");return;}State.meta[k]=v;(State.meta.metaTime=State.meta.metaTime||{})[k]=Date.now();await DB.metaSet(k,v);await DB.metaSet("metaTime",State.meta.metaTime);if(typeof Sync!=="undefined")Sync.noteChange(k);}
+async function putRec(store,obj){if(State.gradView){toast("📖 正在查阅历史届别（只读），写入已拦截");return;}obj.id=obj.id||uid();obj._ut=Date.now();await DB.put(store,obj);const arr=State.data[store];const i=arr.findIndex(x=>x.id===obj.id);if(i>=0)arr[i]=obj;else arr.push(obj);if(typeof Sync!=="undefined"){if(store==="exams")Sync.examsChanged();else if(store==="comm"){if(typeof CommSync!=="undefined")CommSync.changed();}else Sync.noteChange(store);}}
 async function delRec(store,id){await DB.del(store,id);State.data[store]=State.data[store].filter(x=>x.id!==id);if(typeof Sync!=="undefined"){if(store==="exams")Sync.examsChanged();else if(store==="comm"){if(typeof CommSync!=="undefined")CommSync.changed();}else Sync.noteChange(store);}}
 function metaGet(k,def){return State.meta[k]!==undefined&&State.meta[k]!==null?State.meta[k]:def;}
 /* ================= 设置默认值 ================= */
@@ -616,7 +616,7 @@ function render(keepScroll){
   const v=App.routes[State.route];
   /* v139：hero 问候条渲染进蓝卡 #heroHost，页面正文渲染进 #main，二者分离 */
   $("#heroHost").innerHTML=(typeof heroBar==="function"?heroBar():"");
-  $("#main").innerHTML=(v?v():"");
+  $("#main").innerHTML=((typeof Grad!=="undefined"&&State.gradView)?Grad.banner():"")+(v?v():"");
   /* v186 宽屏自适应门控：仅首页路由加 body.home3（三列网格+容器放宽），其他页面布局零影响 */
   document.body.classList.toggle("home3",State.route==="home");
   const av=v&&v.after?v.after:null;
@@ -626,6 +626,8 @@ function render(keepScroll){
   try{updateBrand();}catch(e){}
   /* v142 滚动联动子栏目行：每次渲染后刷新胶囊内容与显隐 */
   if(typeof updateDockSub==="function"){try{updateDockSub();}catch(e){}}
+  /* v189 届别管理：查阅横幅退出按钮/蓝卡胶囊刷新 */
+  if(typeof Grad!=="undefined"){try{Grad.onRender();}catch(e){}}
   /* 天气胶囊：每个主页面顶部都有问候横条，统一加载 */
   if(typeof loadWeather==="function"){try{loadWeather();}catch(e){}}
   if(!keepScroll)window.scrollTo(0,0);
@@ -1384,6 +1386,7 @@ const ICO={
   cloud:'<path d="M7 18.5a4.2 4.2 0 0 1-.6-8.35A5.6 5.6 0 0 1 17.3 8a4.3 4.3 0 0 1-.5 8.5z"/>',
   clock:'<circle cx="12" cy="12" r="8.5"/><path d="M12 7.2V12l3.4 2"/>',
   lock:'<rect x="5" y="10.5" width="14" height="10" rx="2"/><path d="M8 10.5V8a4 4 0 0 1 8 0v2.5"/><circle cx="12" cy="15.5" r="1.3"/>',
+  grad:'<path d="M2.5 9 12 4.5 21.5 9 12 13.5z"/><path d="M6.8 11.6V16c0 1.6 2.3 2.9 5.2 2.9s5.2-1.3 5.2-2.9v-4.4"/><path d="M19.8 10v5.2"/>',
   inbox:'<path d="M4 13.2h4.4l1.6 2.6h4l1.6-2.6H20"/><path d="M6.2 4.5h11.6L20 13.2v6.3H4v-6.3l2.2-8.7z"/>',
   pie:'<circle cx="12" cy="12" r="8.5"/><path d="M12 3.5V12l6.2 5.6"/>',
   clip:'<rect x="5" y="4.5" width="14" height="16.5" rx="2"/><path d="M9 4.8a3 3 0 0 1 6 0"/><path d="M8.8 10.5h6.4M8.8 14h6.4M8.8 17.5h4"/>',
@@ -4131,6 +4134,7 @@ const SET_TABS=[
   ["periods","作息时间表","clock"],
   ["aisvc","AI 服务","cog"],
   ["secure","安全与关于","lock"],
+  ["grad","届别管理","grad"],
 ];
 function setTabBasic(){
   const s=settings();
@@ -4202,7 +4206,7 @@ function setTabSecure(){
     <div class="flex"><button class="btn danger" data-act="clearAll">清空全部数据（不可恢复）</button></div></div>
   <div class="card"><h3>ℹ️ 关于</h3>
     <div class="muted" style="line-height:2">
-    教师工作台 · 单文件本地应用，离线可用。<b>当前版本：${esc(window.APP_VERSION||"未知")}</b>（顶栏标题下方同步显示）。<br>
+    教师工作台 · 单文件本地应用，离线可用。<b>当前版本：<span id="setVerEgg" style="cursor:default">${esc(window.APP_VERSION||"未知")}</span></b>（顶栏标题下方同步显示）。<br>
     板块：首页总览 / 班主任（班级课表·名册·值日·活动·家长联系·班级成绩分析）/ 教科室（文稿看板·归档·课题管理·教学成果·教研）/ 教务（考试与成绩·教师任课·年级分析·学生查询·考试日程·考场编排）/ 个人（课表·待办·随手记·日程）。<br>
     全局设置统一收口在「设置」：基本信息 / 成绩统计口径 / 同步与备份 / 作息时间表 / 安全与关于。<br>
     成绩数据从本地 Excel / CSV 文件导入，支持选科、赋分总分、排名列自动识别。</div></div>`;
@@ -4212,7 +4216,7 @@ function renderSet(){
   /* v117 领导视图：访客模式只留「同步与备份」一个页签（连接状态/六文件版本） */
   const tabs=visitorView()?SET_TABS.filter(t=>t[0]==="sync")
     :SET_TABS.filter(t=>!(typeof Sync!=="undefined"&&Sync.visitorRO&&Sync.visitorRO()&&t[0]==="upload"));
-  const map={basic:setTabBasic,upload:(typeof setTabUpload==="function"?setTabUpload:setTabBasic),lines:setTabLines,sync:setTabSync,periods:setTabPeriods,secure:setTabSecure,aisvc:(typeof aiSettingsView==="function"?aiSettingsView:setTabBasic)};
+  const map={basic:setTabBasic,upload:(typeof setTabUpload==="function"?setTabUpload:setTabBasic),lines:setTabLines,sync:setTabSync,periods:setTabPeriods,secure:setTabSecure,aisvc:(typeof aiSettingsView==="function"?aiSettingsView:setTabBasic),grad:(typeof Grad!=="undefined"?()=>Grad.view():setTabBasic)};
   let sub=tab==="upload"&&tabs.every(t=>t[0]!=="upload")?"basic":tab;
   if(visitorView()&&sub!=="sync")sub="sync";
   const body=(map[sub]||setTabBasic)();
@@ -4532,6 +4536,398 @@ ACTIONS.stuTotalImport=()=>{
   };
   f.click();
 };
+
+/* ================= v189 届别管理 + 毕业向导（四层锁） =================
+   设计要点（2026-12-17 拍板，2028-05 正式启用）：
+   ①入口隐身锁：设置→关于→连点版本号 7 次 → 展开向导入口（平时界面上没有任何危险按钮）
+   ②启用确认锁：输入短语「启用毕业向导」才解锁；设置页可随时「重新上锁」
+   ③步进锁：①备份→②云端归档+逐文件校验 全绿勾后 ③清库按钮才解禁
+   ④清库终审锁：输入「确认清空XX全部数据」短语 + 10 秒倒计时 + 执行前自动再推一次云端快照
+   只读查阅：快照只进内存不落本机库，退出即恢复；查阅期间一切写入/同步被硬拦截。
+   云端文件名（扁平前缀，不建子文件夹，规避 contents API 路径坑）：
+     届别归档_<届名>_配置.json / 年级.json / 成绩数据.json / 班级.json / 教科室.json / 个人.json / 桌面速记.json / 清单.json */
+const Grad={
+  _egg:0,_eggT:0,_mem:null,_busy:false,
+  /* ---------- 基础 ---------- */
+  gw(){return State.meta.gradWizard||{};},
+  async saveGw(g){State.meta.gradWizard=g;await saveMeta("gradWizard",g);},
+  eggDone(){try{return localStorage.getItem("tbGradEgg")==="1";}catch(e){return false;}},
+  cohort(){const g=this.gw();return g.cohort||"";},
+  snapName(cohort,file){return "届别归档_"+cohort+"_"+file;},
+  safeCohort(s){return String(s||"").replace(/[^0-9A-Za-z\u4e00-\u9fa5_-]/g,"").slice(0,20);},
+  archives(){return State.meta.gradArchives||[];},
+  _offline(){return typeof Sync==="undefined";},
+  /* ---------- 版本号彩蛋（第 1 层锁：连点 7 次） ---------- */
+  _eggTap(){
+    const now=Date.now();
+    this._egg=(now-this._eggT<5000)?this._egg+1:1;this._eggT=now;
+    if(this._egg>=7){
+      try{localStorage.setItem("tbGradEgg","1");}catch(e){}
+      this._egg=0;toast("🔓 已展开「届别管理」高级区（毕业向导入口）",3200);render();
+    }else if(this._egg>=3){toast("再点 "+(7-this._egg)+" 次…");}
+  },
+  /* ---------- UI：设置页「届别管理」页签 ---------- */
+  view(){
+    const g=this.gw(),arcs=this.archives();
+    const cohort=g.cohort||"（未设置——启用向导后填写）";
+    let wiz="";
+    if(!this.eggDone()){
+      /* 第 1 层锁：未触发彩蛋时，页面上不出现任何向导痕迹 */
+      wiz="";
+    }else if(!g.enabled){
+      wiz=`<div class="card"><h3>🎓 毕业向导（已展开 · 未启用 🔒）</h3>
+        <div class="notice blue">你已通过连点版本号展开了向导入口，但向导仍处于<b>锁定</b>状态。启用后才能看到「备份/归档/清库」三步操作。<br>
+        <b>启用是很严肃的动作</b>：向导内包含"清空本届全部学生/成绩/异动数据"的步骤，请确认你确实准备执行毕业交接流程再启用。</div>
+        <div class="flex"><button class="btn primary" data-act="gradEnable">🔑 启用毕业向导</button>
+        <button class="btn" data-act="gradReLock">🙈 重新隐藏（上锁）</button></div></div>`;
+    }else{
+      const st1=g.s1&&g.s1.done, st2=g.s2&&g.s2.done, s2ok=st2&&(g.s2.checks||[]).every(c=>c.ok);
+      const canClear=st1&&s2ok;
+      wiz=`
+      <div class="card"><h3>🎓 毕业向导（已启用${g.enabledAt?" · "+esc(g.enabledAt):""}）</h3>
+        <div class="notice blue"><b>本届别：${esc(g.cohort||"未设置")}</b>。向导共四步，必须按顺序做，每步做完出现 ✅ 才能做下一步。建议预留 30 分钟、电脑别休眠、保持网络通畅。<br>
+        📖 详细图文说明见本页最下方「完整操作手册」，不确定时先看手册再动手。</div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:4px">
+          <span class="pill-date">① 毕业备份 ${st1?"✅":"⬜"}</span>
+          <span class="pill-date">② 届别归档 ${st2?(s2ok?"✅":"⚠️有未通过项"):"⬜"}</span>
+          <span class="pill-date">③ 清库开新届 ${g.s3&&g.s3.done?"✅":(canClear?"🔑可执行":"🔒")}</span>
+          <span class="pill-date">④ 只读查阅（随时）</span>
+        </div></div>
+      <div class="card"><h3>① 毕业备份 —— 导出 Excel 全套 + 快照 zip（保本机）</h3>
+        <div class="notice blue">做什么：把本届的<b>学生名册、历次成绩、异动台账、家校沟通</b>导出成一个 Excel，连同七份云端数据文件的 JSON 快照，打包成一个 zip 下载到本机「下载」文件夹。<br>
+        什么时候做：毕业季（2028 年 6 月）学生离校、成绩全部出完之后。<br>做完会怎样：你的电脑上多一个 zip 文件，工作台数据<b>不变</b>。</div>
+        ${st1?`<div class="muted">✅ 已于 ${esc(g.s1.at)} 完成（文件：${esc(g.s1.detail||"")}）</div>`:""}
+        <button class="btn primary" data-act="gradRun1">${st1?"重新执行①备份":"执行①毕业备份"}</button></div>
+      <div class="card"><h3>② 届别归档 —— 云端快照一次写入 + 逐文件校验（保云端）</h3>
+        <div class="notice blue">做什么：把当前全部数据的 7 份快照 + 已归档考试文件，写入云端私仓（文件名以「届别归档_」开头），<b>写完自动逐个拉回来和本机比对</b>，全部一致才算通过。这是③清库的保险——必须全绿勾。<br>
+        注意：需要云端同步已连接（右上角云朵图标绿色）。</div>
+        ${st2?`<div class="muted" style="line-height:1.8">✅ 已于 ${esc(g.s2.at)} 写入并校验（${(g.s2.checks||[]).filter(c=>c.ok).length}/${(g.s2.checks||[]).length} 文件通过）${s2ok?"":`<br>⚠️ 有文件未通过：<br>${(g.s2.checks||[]).filter(c=>!c.ok).map(c=>"· "+esc(c.file)+"（"+esc(c.err||"不一致")+"）").join("<br>")}`}</div>`:""}
+        <button class="btn primary" data-act="gradRun2" ${this._offline()?"disabled":""}>${st2?"重新执行②归档+校验":"执行②届别归档"}</button>
+        ${this._offline()?`<div class="muted">（离线版无云端能力，此步不可用）</div>`:""}</div>
+      <div class="card"><h3>③ 清库开新届 ${canClear?"":"（🔒 ①②全绿勾后解锁）"}</h3>
+        <div class="notice blue">做什么：清空<b>学生名册、历次成绩、异动台账、考场编排、值日、活动、家长联系、家校沟通</b>，保留：设置、名字纠错规则、课表、教科室、个人待办/随手记/日程、桌面速记。清完后填入新届别名称（如「高2028级」），9 月导入新一届名册即可。<br>
+        <b style="color:#dc2626">这一步清掉的数据不可恢复（除非用①②的备份）</b>。所以按钮在①②都打勾之前是灰的。</div>
+        <button class="btn danger" data-act="gradClearPrep" ${canClear?"":"disabled"}>🗑 清库开新届（终审流程）</button></div>
+      <div class="card"><h3>④ 只读查阅 —— 随时翻看老数据（无风险）</h3>
+        <div class="notice blue">不必走向导！上面「已归档届别」列表里点「📖 查阅」即可：老届的成绩/班级/异动/沟通原样浏览，<b>只能看不能改</b>，退出即回到现届数据。蓝卡右上角也会有「届别档案」胶囊快捷入口。</div></div>
+      <div class="flex"><button class="btn" data-act="gradReLock">🙈 重新上锁（隐藏向导，不影响已完成的备份/归档）</button></div>`;
+    }
+    return `<div class="card"><h3>🏫 届别信息</h3>
+      <div class="muted" style="line-height:2">当前届别：<b>${esc(cohort)}</b><br>
+      本机数据量：学生 ${(State.data.students||[]).length} 人 · 考试 ${(State.data.exams||[]).length} 场 · 异动 ${(State.data.transfers||[]).length} 条 · 沟通 ${(State.data.comm||[]).length} 条</div></div>
+    <div class="card"><h3>📚 已归档届别（只读查阅）</h3>
+      ${arcs.length?arcs.map(a=>`<div class="flex" style="justify-content:space-between;align-items:center;border-bottom:1px solid var(--border,#e2e8f0);padding:6px 0">
+        <span><b>${esc(a.cohort)}</b> <span class="muted">归档于 ${esc(a.at)} · 学生 ${a.nStu} · 考试 ${a.nExam} 场</span></span>
+        <button class="btn sm" data-act="gradView" data-cohort="${escA(a.cohort)}">📖 查阅</button></div>`).join("")
+      :`<div class="muted">暂无归档届别。走完毕业向导第②步后，这里会出现可查阅的老届别。</div>`}</div>
+    ${wiz}
+    <div class="card"><h3>📖 完整操作手册（点开展开）</h3>
+      <details style="line-height:2"><summary class="btn" style="display:inline-block">展开手册</summary>
+      <div class="notice blue" style="margin-top:8px">
+      <b>【什么时候用】</b>2028 年 6 月毕业季，学生全部离校、最后一场成绩出完并归档之后，找半天时间，按顺序走①→②→③；④平时随时可用。<br><br>
+      <b>【怎么把向导找出来】</b>设置 → 安全与关于 → 「当前版本」这几个字后面的版本号上<b>连续快速点 7 下</b> → 提示已展开 → 切到「届别管理」页签，就能看到毕业向导。<br><br>
+      <b>【①毕业备份】</b>点「执行①毕业备份」，浏览器会自动下载一个 zip（里面含 Excel 全套 + 数据快照 + 说明文件）。把它存到 U 盘/网盘各一份。<br><br>
+      <b>【②届别归档】</b>确保右上角云朵已连接 GitHub。点「执行②届别归档」，等进度提示逐文件「写入→拉回→比对」，全部 ✅ 才算过。这步是把全部数据存一份到云端私仓，文件名以「届别归档_」开头，永不改动。<br><br>
+      <b>【③清库开新届】</b>①②都打勾后按钮才亮。点进去要：填新届别名称 → 打字输入「确认清空××全部数据」→ 按下后还有 <b>10 秒倒计时可反悔</b> → 执行时系统会先自动再备份一次到云端才开始清。<br><br>
+      <b>【④只读查阅】</b>「已归档届别」列表点「📖 查阅」，或蓝卡右上角「届别档案」胶囊。查阅时页面顶部有横幅提示，所有修改/导入/同步按钮都会被拦住，点「返回现届」退出。<br><br>
+      <b>【防误触设计】</b>平时界面上看不到任何危险按钮（入口藏在版本号彩蛋后面）；向导启用需要打字确认；清库前有 10 秒倒计时和自动末次备份。任何时候都可「重新上锁」。</div></details></div>`;
+  },
+  /* ---------- 蓝卡胶囊 / 渲染钩子 ---------- */
+  /* ---------- ZIP（store 模式，无压缩，纯手写零依赖） ---------- */
+  _zip(files){ // files:[{name,u8}]
+    const T=this._ct||(this._ct=(()=>{const T=[];for(let n=0;n<256;n++){let c=n;for(let k=0;k<8;k++)c=c&1?0xEDB88320^(c>>>1):c>>>1;T[n]=c>>>0;}return T;})());
+    const crc=u8=>{let c=0xFFFFFFFF;for(let i=0;i<u8.length;i++)c=T[(c^u8[i])&0xFF]^(c>>>8);return (c^0xFFFFFFFF)>>>0;};
+    const enc=new TextEncoder(),chunks=[],central=[];let offset=0;
+    const d=new Date(),dt=((d.getHours()<<11)|(d.getMinutes()<<5)|(d.getSeconds()>>1))&0xFFFF,dd=(((d.getFullYear()-1980)<<9)|((d.getMonth()+1)<<5)|d.getDate())&0xFFFF;
+    const w16=v=>[v&255,(v>>>8)&255],w32=v=>[v&255,(v>>>8)&255,(v>>>16)&255,(v>>>24)&255];
+    for(const f of files){
+      const nb=enc.encode(f.name),c=crc(f.u8),sz=f.u8.length;
+      const lh=new Uint8Array([...w32(0x04034b50),...w16(20),...w16(0),...w16(0),...w16(dt),...w16(dd),...w32(c),...w32(sz),...w32(sz),...w16(nb.length),...w16(0)]);
+      chunks.push(lh,nb,f.u8);central.push({nb,c,sz,off:offset});offset+=lh.length+nb.length+sz;
+    }
+    const cdStart=offset;let cdSize=0;
+    for(const c of central){
+      const ch=new Uint8Array([...w32(0x02014b50),...w16(20),...w16(20),...w16(0),...w16(0),...w16(dt),...w16(dd),...w32(c.c),...w32(c.sz),...w32(c.sz),...w16(c.nb.length),...w16(0),...w16(0),...w16(0),...w16(0),...w32(0),...w32(c.off)]);
+      chunks.push(ch,c.nb);cdSize+=ch.length+c.nb.length;
+    }
+    chunks.push(new Uint8Array([...w32(0x06054b50),...w16(0),...w16(0),...w16(central.length),...w16(central.length),...w32(cdSize),...w32(cdStart),...w16(0)]));
+    return new Blob(chunks,{type:"application/zip"});
+  },
+  _dl(name,blob){const a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000);},
+  /* ---------- 快照构建 ---------- */
+  snapshots(){
+    /* 七通道快照（与云同步 chBuild 同源）+ 已归档考试文件拷贝 */
+    const list=Sync.CH.map(ch=>({file:ch.file,label:ch.label,payload:Sync.chBuild(ch,Sync.chRev(ch)+1)}));
+    return list;
+  },
+  async _archExamFiles(){
+    const out=[];
+    for(const e of (State.data.exams||[])){
+      if(!e.arch)continue;
+      const fn=e.archFile||("成绩归档_"+String(e.id).replace(/[^A-Za-z0-9_-]/g,"_")+".json");
+      const f=await Sync._readFile(fn);
+      if(!f){out.push({file:fn,miss:true});continue;}
+      out.push({file:fn,payload:JSON.parse(f.text)});
+    }
+    return out;
+  },
+  /* ---------- 第①步：毕业备份 ---------- */
+  _excelU8(){
+    const wb=XLSX.utils.book_new();
+    const add=(nm,aoa)=>XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet(aoa),nm);
+    const dump=(list,title)=>{const cols=list.length?[...new Set(list.flatMap(o=>Object.keys(o)))]:["（空）"];
+      add(title,[cols,...list.map(o=>cols.map(c=>{const v=o[c];return v==null?"":(typeof v==="object"?JSON.stringify(v):v);}))]);};
+    dump(State.data.students||[],"学生名册");
+    const rows=[["考试","日期","班级","姓名","科目","分数"]];
+    (State.data.exams||[]).forEach(e=>(e.rows||[]).forEach(r=>{
+      const s=r.s||Object.fromEntries(Object.entries(r).filter(([k])=>!["cls","name","total","id","_ut","s","rank"].includes(k)));
+      Object.keys(s).forEach(k=>rows.push([e.name,e.date||"",r.cls??"",r.name??"",k,s[k]]));
+      if(r.total!=null)rows.push([e.name,e.date||"",r.cls??"",r.name??"","总分",r.total]);}));
+    add("历次成绩",rows);
+    dump(State.data.transfers||[],"异动台账");
+    dump(State.data.comm||[],"家校沟通");
+    return new Uint8Array(XLSX.write(wb,{bookType:"xlsx",type:"array"}));
+  },
+  async run1(){
+    if(this._offline())return toast("离线版无此功能");
+    if(this._busy)return toast("上一步还在执行中，请稍候");
+    this._busy=true;
+    try{
+      const cohort=this.safeCohort(this.cohort()||"本届");
+      const snaps=this.snapshots();
+      const arch=await this._archExamFiles();
+      const manifest={app:"tbGradBackup",cohort,at:new Date().toISOString(),ver:window.APP_VERSION,
+        counts:{students:(State.data.students||[]).length,exams:(State.data.exams||[]).length,transfers:(State.data.transfers||[]).length,comm:(State.data.comm||[]).length},
+        files:snaps.map(s=>s.file),arch:arch.map(a=>a.file)};
+      const enc=new TextEncoder();
+      const readme=`毕业备份包（${cohort}）\n生成时间：${new Date().toLocaleString("zh-CN")}\n\n本 zip 包含：\n1. 毕业备份_全套.xlsx —— 学生名册/历次成绩/异动台账/家校沟通 四个表，Excel 双击即可查阅\n2. 7 份数据快照 JSON（届别归档_${cohort}_*.json 同名文件）—— 工作台原生格式，配合"只读查阅"功能使用\n3. 已归档考试的归档文件（如有）\n\n这是毕业向导第①步的产物，建议再复制一份到 U 盘/网盘（3-2-1 备份原则第三份）。\n`;
+      const zip=this._zip([
+        {name:"说明_README.txt",u8:enc.encode(readme)},
+        {name:`毕业备份_${cohort}.xlsx`,u8:this._excelU8()},
+        ...snaps.map(s=>({name:this.snapName(cohort,s.file),u8:enc.encode(JSON.stringify(s.payload))})),
+        ...arch.filter(a=>!a.miss).map(a=>({name:this.snapName(cohort,a.file),u8:enc.encode(JSON.stringify(a.payload))})),
+        {name:this.snapName(cohort,"清单.json"),u8:enc.encode(JSON.stringify(manifest,null,1))},
+      ]);
+      const fname=`毕业备份_${cohort}_${todayStr()}.zip`;
+      this._dl(fname,zip);
+      const g=this.gw();g.cohort=g.cohort||cohort;g.s1={done:true,at:new Date().toLocaleString("zh-CN"),detail:fname};
+      await this.saveGw(g);
+      toast("✅ ①备份完成："+fname+"（请妥善保存）",5000);render();
+    }catch(e){toast("①备份失败："+((e&&e.message)||e),6000);}
+    this._busy=false;
+  },
+  /* ---------- 第②步：云端归档 + 逐文件校验 ---------- */
+  async run2(){
+    if(this._offline())return toast("离线版无此功能");
+    if(!Sync.ghConn)return toast("请先在「设置→同步与备份」连接云端同步（右上角云朵图标）",4000);
+    if(this._busy)return toast("上一步还在执行中，请稍候");
+    let cohort=this.safeCohort(this.cohort());
+    if(!cohort){
+      cohort=this.safeCohort(prompt("请输入本届别名称（将作为云端归档文件名的一部分，如：高2025级）")||"");
+      if(!cohort)return toast("已取消（届别名称不能为空）");
+      const g=this.gw();g.cohort=cohort;await this.saveGw(g);
+    }
+    if(!confirm("将把全部数据的快照写入云端（文件名以「届别归档_"+cohort+"_」开头），写完自动逐文件拉回校验。继续吗？"))return;
+    this._busy=true;toast("②归档进行中：正在构建快照…",10000);
+    try{
+      const snaps=this.snapshots();
+      const arch=await this._archExamFiles();
+      const checks=[];const put1=async(file,payload)=>{
+        try{
+          const st=await Sync._statFile(file);
+          await Sync._writeFile(file,payload,st&&st.sha,"届别归档");
+          const f=await Sync._readFile(file);
+          const okk=!!f&&f.text===JSON.stringify(payload);
+          checks.push({file,ok:okk,err:okk?"":"拉回后与本地不一致"});return okk;
+        }catch(e){checks.push({file,ok:false,err:(e&&e.message)||String(e)});return false;}
+      };
+      for(const s of snaps){toast("②归档：写入 "+s.label+" …",10000);await put1(this.snapName(cohort,s.file),s.payload);}
+      for(const a of arch){
+        if(a.miss){checks.push({file:a.file,ok:false,err:"云端原归档文件缺失（跳过拷贝）"});continue;}
+        toast("②归档：拷贝 "+a.file+" …",10000);
+        await put1(this.snapName(cohort,a.file),a.payload);
+      }
+      const manifest={app:"tbGradArchive",cohort,at:new Date().toISOString(),ver:window.APP_VERSION,
+        counts:{students:(State.data.students||[]).length,exams:(State.data.exams||[]).length,transfers:(State.data.transfers||[]).length,comm:(State.data.comm||[]).length},
+        files:snaps.map(s=>s.file),arch:arch.map(a=>a.file),checks};
+      await put1(this.snapName(cohort,"清单.json"),manifest);
+      const g=this.gw();g.s2={done:true,at:new Date().toLocaleString("zh-CN"),checks};
+      const arcs=this.archives().filter(a=>a.cohort!==cohort);
+      arcs.push({cohort,at:new Date().toLocaleString("zh-CN"),nStu:(State.data.students||[]).length,nExam:(State.data.exams||[]).length});
+      await this.saveGw(g);await saveMeta("gradArchives",arcs);
+      const okn=checks.filter(c=>c.ok).length;
+      toast(okn===checks.length?`✅ ②归档完成：${okn}/${checks.length} 文件全部校验通过`:`⚠️ 归档完成但有 ${checks.length-okn} 个文件未通过，请勿执行③清库`,7000);
+      render();
+    }catch(e){toast("②归档失败："+((e&&e.message)||e),6000);}
+    this._busy=false;
+  },
+  /* ---------- 第③步：清库终审 ---------- */
+  clearPrep(){
+    const cohort=this.cohort();if(!cohort)return toast("届别名称为空，请先完成②归档");
+    const g=this.gw();
+    if(!(g.s1&&g.s1.done&&g.s2&&g.s2.done&&(g.s2.checks||[]).every(c=>c.ok)))return toast("🔒 ①②未全绿勾，清库不可用");
+    openModal("🗑 清库终审（三道闸）",`
+      <div class="notice" style="border-left:3px solid #dc2626;background:#fef2f2;padding:10px;border-radius:8px;line-height:1.9">
+      你即将清空 <b>${esc(cohort)}</b> 的全部学生/成绩/异动/值日/活动/家长联系/家校沟通数据。<br>
+      系统会在执行前<b>自动再向云端推一次完整快照</b>（最后一道保险）。<br>
+      第一闸：填入<b>新届别名称</b>（清库后工作台将切换到这一届，如「高2028级」）<br>
+      第二闸：在下面原样打字输入：<b style="user-select:all">确认清空${esc(cohort)}全部数据</b><br>
+      第三闸：点「开始执行」后还有 <b>10 秒倒计时</b>，期间随时可点「取消」。</div>
+      <div class="field"><label>新届别名称</label><input id="gwNewCohort" placeholder="如：高2028级"></div>
+      <div class="field"><label>确认短语（一字不差）</label><input id="gwPhrase" autocomplete="off" placeholder="确认清空${escA(cohort)}全部数据"></div>`,
+      `<button class="btn" data-act="closeModal">取消</button><button class="btn danger" id="gwGo" disabled>开始执行</button>`);
+    const chk=()=>{$("#gwGo").disabled=$("#gwPhrase").value.trim()!==("确认清空"+cohort+"全部数据")||!this.safeCohort($("#gwNewCohort").value);};
+    $("#gwPhrase").oninput=chk;$("#gwNewCohort").oninput=chk;
+    $("#gwGo").onclick=()=>{
+      const nc=this.safeCohort($("#gwNewCohort").value);
+      let left=10;const btn=$("#gwGo");btn.disabled=true;
+      const tm=setInterval(()=>{
+        left--;btn.textContent=`⏳ ${left} 秒后执行（点此无效果，取消请点下方）`;
+        if(left<=0){clearInterval(tm);closeModal();this.clearExec(nc);}
+      },1000);
+      $("#modalMask").querySelectorAll("[data-act=closeModal]").forEach(b=>b.addEventListener("click",()=>clearInterval(tm)));
+    };
+  },
+  async clearExec(newCohort){
+    if(this._busy)return;this._busy=true;
+    try{
+      toast("③终审：执行前最后一刻再备份云端…",15000);
+      await this.run2Silent(); /* 最后一道保险：重推快照+校验 */
+      const g=this.gw();
+      if(!(g.s2&&g.s2.done&&(g.s2.checks||[]).every(c=>c.ok)))throw new Error("末次快照校验未全通过，清库已中止（数据未动）");
+      toast("③终审通过，开始清库…",8000);
+      /* 删除云端旧届的散装归档考试文件（快照里已有拷贝） */
+      for(const fn of (g.s2.archDel||[])){try{await this._ghDelete(fn);}catch(e){}}
+      const CLEAR_STORES=["students","transfers","exams","examplan","invigilate","duties","activities","contacts","comm"];
+      for(const s of CLEAR_STORES){await DB.clear(s);State.data[s]=[];}
+      for(const k of ["kbKid","kbCombo","kbDef"]){delete State.meta[k];await DB.metaSet(k,null);}
+      const ng={enabled:true,cohort:newCohort,fresh:true,s3:{done:true,at:new Date().toLocaleString("zh-CN")}};
+      await this.saveGw(ng);
+      if(typeof CommSync!=="undefined")try{CommSync.changed();}catch(e){}
+      if(typeof Sync!=="undefined")try{Sync.noteChange();}catch(e){}
+      await loadData();State.gradView=null;go("set","grad");
+      toast("✅ ③清库完成！工作台已切换到「"+newCohort+"」，9 月开学后导入新一届名册即可",6000);
+    }catch(e){toast("③清库中止："+((e&&e.message)||e),8000);}
+    this._busy=false;
+  },
+  async run2Silent(){
+    /* 与 run2 相同的写入+校验流程，但无确认框无渲染（供③末次保险调用） */
+    const cohort=this.safeCohort(this.cohort());
+    const snaps=this.snapshots();const arch=await this._archExamFiles();
+    const checks=[];
+    const put1=async(file,payload)=>{
+      try{const st=await Sync._statFile(file);await Sync._writeFile(file,payload,st&&st.sha,"届别归档");
+        const f=await Sync._readFile(file);const okk=!!f&&f.text===JSON.stringify(payload);
+        checks.push({file,ok:okk,err:okk?"":"不一致"});return okk;}
+      catch(e){checks.push({file,ok:false,err:(e&&e.message)||String(e)});return false;}
+    };
+    for(const s of snaps)await put1(this.snapName(cohort,s.file),s.payload);
+    for(const a of arch){if(a.miss){checks.push({file:a.file,ok:false,err:"缺失"});continue;}await put1(this.snapName(cohort,a.file),a.payload);}
+    const g=this.gw();g.s2={done:true,at:new Date().toLocaleString("zh-CN"),checks};
+    g.s2arch=g.s2arch||[];g.s2.archDel=arch.filter(a=>!a.miss).map(a=>a.file);
+    await this.saveGw(g);
+    return checks.every(c=>c.ok);
+  },
+  async _ghDelete(name){
+    const st=await Sync._statFile(name);
+    if(!st)return;
+    const c=Sync.ghCfg;
+    const r=await Sync.ghFetch("https://api.github.com/repos/"+c.owner+"/"+c.repo+"/contents/"+encodeURIComponent(name),
+      {method:"DELETE",headers:Sync.ghHeaders({"Content-Type":"application/json"}),body:JSON.stringify({message:"毕业清库：删除已归档届别的散装考试归档文件（快照中已有拷贝）",sha:st.sha})});
+    if(!r.ok&&r.status!==404)throw new Error("删除失败 HTTP "+r.status);
+  },
+  /* ---------- 第④步：只读查阅 ---------- */
+  async viewEnter(cohort){
+    if(this._offline())return toast("离线版无此功能");
+    if(this._busy)return;this._busy=true;
+    try{
+      const picks={};
+      for(const ch of Sync.CH){
+        const f=await Sync._readFile(this.snapName(cohort,ch.file));
+        if(f)picks[ch.key]=JSON.parse(f.text);
+      }
+      if(!picks.jd&&!picks.ex)throw new Error("云端未找到「"+cohort+"」的归档快照（文件不存在）");
+      const data={};DB.stores.forEach(s=>data[s]=[]);
+      const meta={};
+      for(const ch of Sync.CH){
+        const p=picks[ch.key];if(!p)continue;
+        (p.data?Object.keys(p.data):[]).forEach(k=>{if(Array.isArray(p.data[k]))data[k]=p.data[k];});
+        if(p.exams)data.exams=(data.exams||[]).concat(p.exams);
+        if(p.meta)Object.assign(meta,p.meta);
+      }
+      /* 已归档考试：从快照里的归档文件把整场考试（含成绩行）装回来 */
+      for(const a of (picks.ex&&picks.ex.arch)||[]){
+        const f=await Sync._readFile(this.snapName(cohort,a.file));
+        if(f){try{const e=JSON.parse(f.text).exam||JSON.parse(f.text);e.arch=true;e.archFile=a.file;data.exams.push(e);}catch(e){}}
+      }
+      this._mem={data:JSON.parse(JSON.stringify(State.data)),meta:JSON.parse(JSON.stringify(State.meta))};
+      State.data=data;State.meta=meta;
+      State.gradView={cohort,at:new Date().toLocaleString("zh-CN")};
+      go("home");toast("📖 已进入「"+cohort+"」只读查阅（退出点横幅或右上角胶囊）",4000);
+    }catch(e){toast("查阅失败："+((e&&e.message)||e),6000);}
+    this._busy=false;
+  },
+  viewExit(){
+    if(!this._mem)return;
+    State.data=this._mem.data;State.meta=this._mem.meta;this._mem=null;State.gradView=null;
+    render();toast("已返回现届数据",2500);
+  },
+  /* ---------- 渲染钩子（横幅/胶囊/退出按钮，core.render 每次调用） ---------- */
+  banner(){
+    const gv=State.gradView||{};
+    return `<div id="gradBanner" style="background:linear-gradient(90deg,#4c1d95,#6d28d9);color:#fff;border-radius:12px;padding:10px 18px;margin-bottom:14px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px">
+      <span>📋 正在查阅 <b>${esc(gv.cohort||"")}</b>（只读 · 快照 ${esc(gv.at||"")}）——当前页面显示的是历史届别数据，所有修改/导入/同步均已被拦截</span>
+      <button class="btn sm" id="gradExitBtn" style="background:rgba(255,255,255,.2);color:#fff;border:1px solid rgba(255,255,255,.4)">↩ 返回现届</button></div>`;
+  },
+  onRender(){
+    const box=$("#dateBox");
+    if(box){
+      const old=$("#gradCap");if(old)old.remove();
+      if(State.gradView){
+        const b=document.createElement("span");b.className="pill-date";b.id="gradCap";b.style.cursor="pointer";b.textContent="↩ 返回现届";
+        b.onclick=()=>this.viewExit();box.appendChild(b);
+      }else if(this.archives().length){
+        const b=document.createElement("span");b.className="pill-date";b.id="gradCap";b.style.cursor="pointer";b.textContent="🗂 届别档案";
+        b.title="查阅已归档的老届数据";b.onclick=()=>{go("set","grad");};box.appendChild(b);
+      }
+    }
+    const ex=$("#gradExitBtn");if(ex)ex.onclick=()=>this.viewExit();
+  }
+};
+/* 版本号彩蛋监听（第 1 层锁，document 级委托，只绑一次） */
+document.addEventListener("click",e=>{
+  if(e.target.closest&&e.target.closest("#setVerEgg"))Grad._eggTap();
+});
+/* ---------- ACTIONS ---------- */
+ACTIONS.gradEnable=()=>{
+  openModal("🔑 启用毕业向导",`
+    <div class="notice" style="border-left:3px solid #f59e0b;background:#fffbeb;padding:10px;border-radius:8px;line-height:1.9">
+    启用后你将看到「备份 / 云端归档 / <b style="color:#dc2626">清库</b>」三个操作按钮。其中清库会<b>不可逆地清空本届全部学生、成绩、异动等数据</b>（有①②备份+多重确认护航）。<br>
+    这是给 2028 年 6 月毕业季用的，现在启用后不执行任何操作也不会动数据。请在下面原样打字：<b style="user-select:all">启用毕业向导</b></div>
+    <div class="field"><label>确认短语</label><input id="gwEnPhrase" autocomplete="off" placeholder="启用毕业向导"></div>`,
+    `<button class="btn" data-act="closeModal">取消</button><button class="btn primary" id="gwEnOk" disabled>确认启用</button>`);
+  $("#gwEnPhrase").oninput=()=>{$("#gwEnOk").disabled=$("#gwEnPhrase").value.trim()!=="启用毕业向导";};
+  $("#gwEnOk").onclick=async()=>{
+    const g=Grad.gw();g.enabled=true;g.enabledAt=new Date().toLocaleString("zh-CN");g.cohort=g.cohort||"高2025级";
+    await Grad.saveGw(g);closeModal();toast("🔓 毕业向导已启用（当前未执行任何数据操作）",4000);render();
+  };
+};
+ACTIONS.gradReLock=async()=>{
+  if(!confirm("重新上锁后，向导入口将从界面隐藏（需重新连点版本号 7 次展开，再输入短语启用）。已完成的备份/归档文件不受影响。继续吗？"))return;
+  try{localStorage.removeItem("tbGradEgg");}catch(e){}
+  const g=Grad.gw();g.enabled=false;await Grad.saveGw(g);
+  toast("🔒 已重新上锁");render();
+};
+ACTIONS.gradRun1=()=>Grad.run1();
+ACTIONS.gradRun2=()=>Grad.run2();
+ACTIONS.gradClearPrep=()=>Grad.clearPrep();
+ACTIONS.gradView=async el=>{
+  const cohort=el&&el.getAttribute?el.getAttribute("data-cohort"):null;
+  if(!cohort)return;
+  if(!confirm("将进入「"+cohort+"」只读查阅：页面数据会临时切换为该届快照，所有写入被拦截，退出后恢复。继续吗？"))return;
+  await Grad.viewEnter(cohort);
+};
+ACTIONS.gradExit=()=>Grad.viewExit();
 
 /* ================= 年级模块（v111：「教务」正名「年级」——三身份导航：班主任/年级/教科室） ================= */
 /* v142：子页签平铺（去两级 grouptabs）；趋势追踪取消（各次考试难度不同，跨考试比较无意义）；
@@ -10032,6 +10428,7 @@ const Sync={
   noteChange(target){
     if(!this.ghConn)return;
     if(this.visitorRO())return; /* 访客只读：一切上传停用 */
+    if(State.gradView)return; /* v189 届别查阅：显示的是历史快照，绝不能推送 */
     this._cloudToastPending=true; /* v141：有改动待推送 → 云端推送成功后弹一次"已备份"确认 */
     let chs=null;
     if(target==="exams")chs=[]; /* v124 修复：成绩改动只脏成绩通道（examsChanged 已单独标脏），显式空数组=不标任何合并通道 */
@@ -10054,6 +10451,7 @@ const Sync={
   },
   /* ===== 每分钟探测：逐通道取 sha，变了才下载合并（合并通道自动融合，_ut 新者胜幂等安全） ===== */
   async checkRemote(){
+    if(State.gradView)return; /* v189 届别查阅：不能让云端现届数据覆盖快照视图 */
     if(this.ghConn&&!this.ghChecking){
       this.ghChecking=true;
       try{
@@ -10150,6 +10548,7 @@ const Sync={
     toast("已导出「"+name+"」——可经微信/QQ 传到其他设备后用「导入」合并");
   },
   manualImport(){
+    if(State.gradView)return toast("📖 正在查阅历史届别（只读），导入已拦截");
     const inp=document.createElement("input");inp.type="file";inp.accept=".json,application/json";inp.style.display="none";document.body.appendChild(inp);
     inp.onchange=async()=>{
       const f=inp.files&&inp.files[0];inp.remove();
