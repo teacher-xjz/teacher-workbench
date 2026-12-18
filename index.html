@@ -393,7 +393,7 @@ break;case"<bookViews":;case"<bookViews>":;case"</bookViews>":break;case"<workbo
 window.ensurePptx=()=>new Promise((res,rej)=>{if(window.PptxGenJS)return res();const s=document.createElement("script");s.src="pptxgen.bundle.js";s.onload=()=>window.PptxGenJS?res():rej(new Error("组件异常"));s.onerror=()=>rej(new Error("未找到 pptxgen.bundle.js（PPT 组件需与页面同目录）"));document.head.appendChild(s);});</script>
 <script>
 "use strict";
-window.APP_VERSION="v192";
+window.APP_VERSION="v193";
 "use strict";
 /* ================= 工具 ================= */
 /* 版本号：由 build.py 注入 window.APP_VERSION，显示在顶栏标题下方 */
@@ -3995,7 +3995,7 @@ document.addEventListener("input",e=>{
 });
 
 /* ================= 教科室 ================= */
-const JKS_TABS=[["docs","文稿任务看板"],["archive","文稿归档"],["files","文件归类"],["projects","课题台账"],["myproj","我的课题"],["ach","教学成果"],["jy","教研活动"]];
+const JKS_TABS=[["docs","文稿任务看板"],["archive","文稿归档"],["files","文件归类"],["projects","课题台账"],["myproj","我的课题"],["radar","📡 申报雷达"],["ach","教学成果"],["jy","教研活动"]];
 function renderJks(){
   const sub=State.sub.jks||"docs";
   return `<div class="subtabs">${JKS_TABS.map(t=>`<div class="stab${sub===t[0]?" active":""}" data-sub="${t[0]}">${t[1]}</div>`).join("")}</div>`+({
@@ -4004,6 +4004,7 @@ function renderJks(){
     files:()=>filesView(),
     projects:()=>projectsView(),
     myproj:()=>myProjView(),
+    radar:()=>(typeof radarView==="function")?radarView():`<div class="empty">申报雷达模块未加载</div>`,
     ach:()=>crudView("achievements",CRUDCFG.achievements),
     jy:()=>crudView("jyacts",CRUDCFG.jyacts),
   }[sub]());
@@ -4166,6 +4167,133 @@ ACTIONS.markMine=()=>{};
 
 /* ===== v81 模块注册（AppModule 见 core/core.js） ===== */
 AppModule({id:"jks",icon:"lab",label:"教科室",order:3,render:renderJks});
+
+/* ================= v193 申报雷达 =================
+   工作台端：配置面板（关注网站/关键词/扫描频率）+ 情报卡 + 🤖请AI跟进
+   数据流：配置存 settings.radar（随配置云同步）并推私仓 radar/config.json（AI 读）；
+   情报 radar/notifications.json 与请求 radar/requests.json 由 AI 自动化写入/消费（工作台读写）。 */
+const RADAR_KWS_DEF=["课题申报","评选通知","展评活动","论文评选","教学竞赛"];
+/* 注意：settings() 返回合并副本，直接改副本不落库——雷达配置必须写在 State.meta.settings 原对象上 */
+function radarCfg(){
+  let m=State.meta.settings;if(!m||typeof m!=="object"){m={};State.meta.settings=m;}
+  m.radar=m.radar||{sites:[],kws:RADAR_KWS_DEF.slice(),freq:"weekly"};
+  if(!Array.isArray(m.radar.sites))m.radar.sites=[];
+  if(!Array.isArray(m.radar.kws))m.radar.kws=RADAR_KWS_DEF.slice();
+  if(!m.radar.freq)m.radar.freq="weekly";
+  return m.radar;
+}
+function radarSeen(){let m=State.meta.settings;if(!m||typeof m!=="object"){m={};State.meta.settings=m;}m.radarSeen=m.radarSeen||[];return m.radarSeen;}
+function radarAsked(){let m=State.meta.settings;if(!m||typeof m!=="object"){m={};State.meta.settings=m;}m.radarAsked=m.radarAsked||[];return m.radarAsked;}
+function radarView(){
+  const cfg=radarCfg();
+  const asked=radarAsked();
+  if(!State._radarNotices&&!State._radarLoading){State._radarLoading=true;ACTIONS.radarLoad(true);}
+  const st=State._radarNotices;
+  const items=((st&&st.items)||[]).slice().sort((a,b)=>(a.reply?1:0)-(b.reply?1:0)||String(b.date||"").localeCompare(String(a.date||"")));
+  const seen=radarSeen();
+  const unread=items.filter(x=>!seen.includes(x.id)).length;
+  return `<div class="card"><h3>📡 申报雷达<span class="sub">盯住课题申报 / 评奖 / 学科活动，有新通知自动提醒</span>
+    <span class="spacer"></span><button class="btn sm" data-act="radarLoad" data-force="1">🔄 刷新情报</button></h3>
+    <div class="notice blue"><b>怎么用？</b>①在下方「雷达设置」里填你关注的网站和关键词（如巴中市教科所官网）；②工作台会定期把配置交给 AI 助手自动检索；③新通知出现在下方情报列表，点标题看原文，点「🤖 请 AI 跟进」可以让 AI 去查详情并回复在这里。配置会随云同步走，换设备不用重填。</div>
+    <div id="radarNoticeBox">
+      ${!st?`<div class="muted" style="padding:14px 0">⏳ 正在获取情报…</div>`
+        :items.length?items.map(x=>radarItemHtml(x,asked,seen)).join(""):`<div class="empty">暂无情报${cfg.sites.length?"，等下一轮扫描":""}（还没配置就先填下面的雷达设置）</div>`}
+      ${st&&unread?`<div class="muted" style="font-size:12px;margin-top:6px">🔵 未读 ${unread} 条 · 点「已读」移出未读</div>`:""}
+    </div></div>
+  <div class="card"><h3>🛠 雷达设置<span class="sub">扫描范围与监听频道</span></h3>
+    <div class="field"><label>关注网站（一行一个，格式：名称|网址；留空则仅按关键词全网检索）</label>
+      <textarea id="radarSites" style="min-height:88px" placeholder="巴中市教科所|https://www.bzjks.cn&#10;四川省教科院|https://www.scsjy.com&#10;平昌县教育局|https://www.pxedu.cn">${escA((cfg.sites||[]).map(x=>(x.name||"")+"|"+(x.url||"")).join("\n"))}</textarea></div>
+    <div class="frow">
+      <div class="field" style="flex:2"><label>关键词（逗号/空格分隔，命中才提醒）</label><input id="radarKws" value="${escA((cfg.kws||[]).join("、"))}"></div>
+      <div class="field" style="flex:.8"><label>扫描频率</label><select id="radarFreq">
+        <option value="weekly"${cfg.freq==="weekly"?" selected":""}>每周一次</option>
+        <option value="3day"${cfg.freq==="3day"?" selected":""}>每 3 天</option>
+        <option value="daily"${cfg.freq==="daily"?" selected":""}>每天</option></select></div>
+    </div>
+    <div class="flex"><button class="btn primary" data-act="radarSave">💾 保存雷达设置</button>
+      <span class="muted" style="font-size:12px;align-self:center">上次更新：${esc((st&&st.updatedAt||"—").slice(0,16).replace("T"," "))}</span></div></div>`;
+}
+function radarItemHtml(x,asked,seen){
+  const dl=x.deadline?daysFromToday(x.deadline):null;
+  const hot=dl!=null&&dl>=0&&dl<=15,over=dl!=null&&dl<0;
+  return `<div style="border:0.5px solid var(--line,#e2e8f0);border-radius:var(--radius,10px);padding:10px 12px;margin-bottom:8px;${x.reply?"background:var(--green-bg,#f0fdf4);":""}">
+    <div style="display:flex;align-items:flex-start;gap:8px;flex-wrap:wrap">
+      ${x.reply?"":`<span style="width:8px;height:8px;border-radius:50%;background:var(--primary,#2563eb);margin-top:6px;flex-shrink:0"></span>`}
+      <div style="flex:1;min-width:200px">
+        <a href="${escA(x.url||"javascript:void(0)")}" target="_blank" rel="noopener" style="font-weight:600;font-size:13.5px;color:var(--primary,#2563eb);text-decoration:none;white-space:normal">${esc(x.title||"（无标题）")}</a>
+        <div style="font-size:12px;color:var(--text2,#64748b);margin-top:3px">${esc(x.source||"")} ${x.date?" · "+esc(x.date):""}
+          ${x.deadline?` · <span class="tag ${over?"t-red":hot?"t-orange":"t-blue"}">${over?"已截止":(hot?"截止 "+x.deadline+"（"+dl+"天）":"截止 "+x.deadline)}</span>`:""}
+          ${x.tag?` <span class="tag t-gray">${esc(x.tag)}</span>`:""}</div>
+        ${x.note?`<div class="muted" style="font-size:12px;margin-top:4px;white-space:normal">${esc(x.note)}</div>`:""}
+        ${x.reply?`<div style="font-size:12.5px;margin-top:6px;padding:8px 10px;background:var(--card,#fff);border-radius:8px;border:0.5px solid var(--line,#e2e8f0);white-space:normal">✅ <b>AI 回复：</b>${esc(x.reply)}</div>`:""}
+      </div>
+      <div style="white-space:nowrap">
+        ${!x.reply?`<button class="btn sm" data-act="radarAsk" data-id="${escA(x.id)}">${asked.includes(x.id)?"🤖 已提交":"🤖 请 AI 跟进"}</button>`:""}
+        ${!seen.includes(x.id)?`<button class="btn sm" data-act="radarIgnore" data-id="${escA(x.id)}">已读</button>`:""}
+      </div>
+    </div></div>`;
+}
+/* ===== 雷达动作 ===== */
+ACTIONS.radarLoad=async(force)=>{
+  try{
+    if(!State._radarNotices||force){
+      if(typeof Sync==="undefined"||!Sync.ghConn){State._radarLoading=false;if(force)toast("未连接云端同步，暂时取不到情报");return;}
+      const f=await Sync._readFile("radar/notifications.json");
+      State._radarNotices=f?JSON.parse(f.text):{items:[]};
+      if(f)State._radarNoticesSha=f.sha;
+    }
+  }catch(e){toast("情报获取失败："+((e&&e.message)||e));}
+  State._radarLoading=false;
+  if(State.route==="jks"&&State.sub.jks==="radar")render();
+};
+ACTIONS.radarSave=async()=>{
+  const cfg=radarCfg();
+  const sites=[];let bad=0;
+  ($("#radarSites").value||"").split(/\n+/).map(l=>l.trim()).filter(Boolean).forEach(l=>{
+    const m=l.split("|");if(!m[0]){bad++;return;}
+    sites.push({name:m[0].trim(),url:(m[1]||"").trim()});
+  });
+  const kws=($("#radarKws").value||"").split(/[,，、;；\s]+/).map(x=>x.trim()).filter(Boolean);
+  cfg.sites=sites;cfg.kws=kws.length?kws:RADAR_KWS_DEF.slice();cfg.freq=$("#radarFreq").value;cfg.updatedAt=new Date().toISOString();
+  await saveMeta("settings",State.meta.settings);
+  /* 推私仓 radar/config.json（AI 自动化每次扫描前读取最新配置） */
+  try{
+    if(typeof Sync!=="undefined"&&Sync.ghConn){
+      const st=await Sync._statFile("radar/config.json").catch(()=>null);
+      let rev=1;
+      if(st&&st.sha){const f=await Sync._readFile("radar/config.json").catch(()=>null);if(f){try{rev=(JSON.parse(f.text).rev||0)+1;}catch(e){}}}
+      const p={app:"workbench-radar",rev,updatedAt:cfg.updatedAt,sites:cfg.sites,kws:cfg.kws,freq:cfg.freq};
+      State._radarCfgSha=await Sync._writeFile("radar/config.json",p,st&&st.sha,"申报雷达配置");
+      State._radarCfgRev=rev;
+      toast("✅ 雷达设置已保存（配置已同步给 AI，下一轮扫描生效）",3200);
+    }else toast("✅ 雷达设置已保存（本机）；连上云同步后自动交给 AI",3200);
+  }catch(e){toast("设置已保存本机，但同步给 AI 失败："+((e&&e.message)||e));}
+  render();
+};
+ACTIONS.radarIgnore=async(id,el)=>{
+  const seen=radarSeen();if(!seen.includes(id)){seen.push(id);await saveMeta("settings",State.meta.settings);}
+  if(State.route==="jks"&&State.sub.jks==="radar")render();
+};
+ACTIONS.radarAsk=(id)=>{
+  const st=State._radarNotices,items=(st&&st.items)||[];
+  const it=items.find(x=>x.id===id);if(!it)return;
+  openModal("🤖 请 AI 跟进",`<div class="notice blue" style="margin-bottom:10px">针对：<b>${escA(it.title||"")}</b><br>AI 会在下一轮扫描时查好并把回复写在这条情报下面。</div>
+    <div class="field"><label>想让 AI 查什么？（留空 = 默认查：申报条件 / 截止时间 / 所需材料）</label><input id="radarAskQ" placeholder="例如：帮我查这个展评活动的参赛对象和名额"></div>`,
+    `<button class="btn" data-act="closeModal">取消</button><button class="btn primary" id="radarAskOk">提交请求</button>`);
+  $("#radarAskOk").onclick=async()=>{
+    const q=($("#radarAskQ").value||"").trim();
+    try{
+      if(typeof Sync==="undefined"||!Sync.ghConn){toast("未连接云端同步，暂时提交不了请求");return;}
+      const f=await Sync._readFile("radar/requests.json").catch(()=>null);
+      let reqs=f?JSON.parse(f.text):[];if(!Array.isArray(reqs))reqs=[];
+      reqs.push({id:uid(),ref:id,title:it.title,url:it.url,source:it.source,text:q||"请查询该通知的申报条件、截止时间和所需材料",at:new Date().toISOString(),device:Sync.device});
+      await Sync._writeFile("radar/requests.json",reqs,f&&f.sha,"申报雷达·AI跟进请求");
+      const asked=radarAsked();if(!asked.includes(id)){asked.push(id);await saveMeta("settings",State.meta.settings);}
+      closeModal();toast("📨 已提交，AI 下一轮扫描时处理（通常 1~7 天内）",3600);
+      if(State.route==="jks"&&State.sub.jks==="radar")render();
+    }catch(e){toast("提交失败："+((e&&e.message)||e));}
+  };
+};
 
 /* ================= 个人事务 ================= */
 const GR_TABS=[["mysched","个人课表"],["todos","待办事项"],["notes","随手记"],["events","日程"],["bei","AI 备课","pie"]];
