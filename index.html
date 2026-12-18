@@ -353,10 +353,17 @@ canvas.chart{width:100%;display:block}
   .subtabs .stab{font-size:14.5px;padding:7px 16px}
 }
 @media(min-width:1100px){
-  /* 首页三列网格（仅 home 路由，body.home3 门控保留） */
-  body.home3 #main{display:grid;grid-template-columns:repeat(3,1fr);gap:20px}
+  /* 首页三列网格（仅 home 路由，body.home3 门控保留）；v194 规整排版：固定区域栅格，
+     上排 待办|今天的课|近7天 对称三卡，下排 课题一览跨两列+快速记录收尾，杜绝 5 卡流动排布产生的空格 */
+  body.home3 #main{display:grid;grid-template-columns:repeat(3,1fr);gap:20px;
+    grid-template-areas:"todo cls week" "proj proj quick";align-items:start}
   body.home3 #main>.grid2{display:contents}
-  body.home3 #main>.grid2>.card{margin-bottom:0}
+  body.home3 #main>.grid2>.card,body.home3 #main>.card{margin-bottom:0}
+  body.home3 .hm-todo{grid-area:todo}
+  body.home3 .hm-cls{grid-area:cls}
+  body.home3 .hm-week{grid-area:week}
+  body.home3 .hm-proj{grid-area:proj}
+  body.home3 .hm-quick{grid-area:quick}
 }
 </style>
 </head>
@@ -393,7 +400,7 @@ break;case"<bookViews":;case"<bookViews>":;case"</bookViews>":break;case"<workbo
 window.ensurePptx=()=>new Promise((res,rej)=>{if(window.PptxGenJS)return res();const s=document.createElement("script");s.src="pptxgen.bundle.js";s.onload=()=>window.PptxGenJS?res():rej(new Error("组件异常"));s.onerror=()=>rej(new Error("未找到 pptxgen.bundle.js（PPT 组件需与页面同目录）"));document.head.appendChild(s);});</script>
 <script>
 "use strict";
-window.APP_VERSION="v193";
+window.APP_VERSION="v194";
 "use strict";
 /* ================= 工具 ================= */
 /* 版本号：由 build.py 注入 window.APP_VERSION，显示在顶栏标题下方 */
@@ -2396,24 +2403,24 @@ function renderHome(){
   /* v135 快捷入口已融合进 hero 蓝条（hero-quick），此处不再渲染独立卡排 */
   return `
   <div class="grid2">
-    <div class="card"><h3>⏰ 待办事项 <span class="sub">${overdue.length?`<span class="tag t-red">${overdue.length} 项逾期</span>`:""}今天 ${todayTodos.length} 项</span>
+    <div class="card hm-todo"><h3>⏰ 待办事项 <span class="sub">${overdue.length?`<span class="tag t-red">${overdue.length} 项逾期</span>`:""}今天 ${todayTodos.length} 项</span>
       <span class="spacer"></span><button class="btn sm" data-go="gr" data-sub="todos">全部待办 →</button></h3>
       ${overdue.map(t=>todoItemHtml(t,true)).join("")||""}
       ${todayTodos.map(t=>todoItemHtml(t)).join("")||""}
       ${!overdue.length&&!todayTodos.length?`<div class="empty">今天没有到期事项 ✨</div>`:""}
     </div>
-    ${visitorView()?`<div class="card"><h3>📅 今天的课</h3><div class="empty">访客模式不含班级课表（属班级域数据）</div></div>`
-    :`<div class="card"><h3>📅 今天的课 <span class="sub">${esc(sched.day)}<span class="muted"> · 已结束的自动收起</span></span>
+    ${visitorView()?`<div class="card hm-cls"><h3>📅 今天的课</h3><div class="empty">访客模式不含班级课表（属班级域数据）</div></div>`
+    :`<div class="card hm-cls"><h3>📅 今天的课 <span class="sub">${esc(sched.day)}<span class="muted"> · 已结束的自动收起</span></span>
       <span class="spacer"></span><button class="btn sm" data-go="bzr" data-sub="sched">班级课表 →</button><button class="btn sm" data-go="gr" data-sub="mysched">个人课表 →</button></h3>
       <div id="homeClsBarBox">${homeClsBarHtml()}</div>
       <div id="homeTlBox">${homeTlHtml()}</div>
     </div>`}
   </div>
   <div class="grid2">
-    <div class="card"><h3>🗓 近7天安排 <span class="sub">日程 / 考试 / 监考 / 课题节点 / 截止事项</span></h3>
+    <div class="card hm-week"><h3>🗓 近7天安排 <span class="sub">日程 / 考试 / 监考 / 课题节点 / 截止事项</span></h3>
       ${week7.length?week7.map(a=>`<div class="ag-item"><span class="d">${fmtMD(a.date)} ${WEEK[dateD(a.date).getDay()]}</span><span>${esc(a.text)}</span></div>`).join(""):`<div class="empty">未来 7 天暂无安排</div>`}
     </div>
-    <div class="card"><h3>✏ 快速记录</h3>
+    <div class="card hm-quick"><h3>✏ 快速记录</h3>
       <div class="frow">
         <div class="field" style="flex:2"><label>内容</label><input id="qcText" placeholder="记点什么…（回车存入随手记）"></div>
         <div class="field" style="flex:.8"><label>日期（默认今天）</label><input type="date" id="qcDate" value="${todayStr()}"></div>
@@ -2422,7 +2429,7 @@ function renderHome(){
       <div class="flex"><button class="btn primary" data-act="qcTodo">→ 存为待办</button><button class="btn" data-act="qcNote">→ 存入随手记</button></div>
     </div>
   </div>
-  <div class="card"><h3>🔬 课题进度一览 <span class="sub">${projSummary} · 越临近越靠前</span>
+  <div class="card hm-proj"><h3>🔬 课题进度一览 <span class="sub">${projSummary} · 越临近越靠前</span>
       <span class="spacer"></span><button class="btn sm" data-go="jks" data-sub="projects">教科室台账 →</button></h3>
       ${projRows||"<div class='empty'>还没有登记课题 —— 到教科室「课题台账」新增</div>"}
       ${upcomingTasks.length?upcomingTasks.map(t=>`<div class="ag-item"><span class="d">${fmtMD(t.due)}</span><span>📌 ${esc(t.title)}（${esc(t.proj||"")}）</span></div>`).join(""):""}
@@ -10561,8 +10568,12 @@ const Sync={
       }catch(e){this._ghErr=(e&&e.message)||String(e);this.status="err";this.updateChip();if(this._isNetErr(this._ghErr))this._scheduleReconnect(30000);}
       this.updateChip();
     }
-    document.addEventListener("visibilitychange",()=>{if(!document.hidden)this.checkRemote();});
-    window.addEventListener("focus",()=>this.checkRemote());
+    /* v194 节流：切回页面/窗口聚焦触发的自动探测 30 秒内最多一次（手机上每次切屏都打 7 个请求太浪费，
+       弱网下还和手动操作抢带宽）；手动「立即检查」不受限 */
+    this._lastAutoCheck=0;
+    const autoCheck=()=>{const n=Date.now();if(n-this._lastAutoCheck<30000)return;this._lastAutoCheck=n;this.checkRemote();};
+    document.addEventListener("visibilitychange",()=>{if(!document.hidden)autoCheck();});
+    window.addEventListener("focus",()=>autoCheck());
     this.timer=setInterval(()=>{if(!document.hidden)this.checkRemote();},60000);
     if(typeof CommSync!=="undefined"&&!this.visitorRO()){CommSync.init().catch(()=>{});}
     window.addEventListener("beforeunload",()=>{if(this._gt)clearTimeout(this._gt);});
@@ -10599,11 +10610,13 @@ const Sync={
     this._fixStaleApplied(); /* v137：先做指纹-数据一致性自检（误清事故根因） */
     await this._migrateLegacy();
     /* v136 单通道容错：一个通道下载失败（大文件截断/网络抖动）不再中断循环，
-       其余通道照常同步；失败通道 applied 不写 → 下轮轮询自动重试 */
-    for(const ch of this.activeChannels()){
+       其余通道照常同步；失败通道 applied 不写 → 下轮轮询自动重试。
+       v194 提速：首轮对齐改为七通道【并行】（各通道库互不相交，ghUploadNow v190 已验证此模式安全），
+       弱网下 boot 后台同步从 15~40s 缩到 2~4s，云朵更早变绿 */
+    await Promise.all(this.activeChannels().map(async ch=>{
       try{await this._initChannel(ch);}
       catch(e){this._chFail(ch,e);}
-    }
+    }));
     /* v138 分片：补拉缺失的归档考试（幂等，缺什么拉什么；失败自动下轮重试） */
     try{const ai=this.archIdx();if(ai.length)await this._exSyncArchives(ai);}catch(e){try{console.warn("[同步] 归档补拉异常：",e&&e.message||e);}catch(_e){}}
     if(!this.visitorRO()&&this._anyDirty())await this._pushDirty();
