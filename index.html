@@ -353,10 +353,10 @@ canvas.chart{width:100%;display:block}
   .subtabs .stab{font-size:14.5px;padding:7px 16px}
 }
 @media(min-width:1100px){
-  /* 首页三列网格（仅 home 路由，body.home3 门控保留）；v194 规整排版：固定区域栅格，
-     上排 待办|今天的课|近7天 对称三卡，下排 课题一览跨两列+快速记录收尾，杜绝 5 卡流动排布产生的空格 */
+  /* 首页三列网格（仅 home 路由，body.home3 门控保留）；v195 六卡均分 3×2（用户拍板双数对称）：
+     上排 待办|今天的课|近7天，下排 课题一览|快速记录|最近随手记 */
   body.home3 #main{display:grid;grid-template-columns:repeat(3,1fr);gap:20px;
-    grid-template-areas:"todo cls week" "proj proj quick";align-items:start}
+    grid-template-areas:"todo cls week" "proj quick note";align-items:start}
   body.home3 #main>.grid2{display:contents}
   body.home3 #main>.grid2>.card,body.home3 #main>.card{margin-bottom:0}
   body.home3 .hm-todo{grid-area:todo}
@@ -364,6 +364,7 @@ canvas.chart{width:100%;display:block}
   body.home3 .hm-week{grid-area:week}
   body.home3 .hm-proj{grid-area:proj}
   body.home3 .hm-quick{grid-area:quick}
+  body.home3 .hm-note{grid-area:note}
 }
 </style>
 </head>
@@ -400,7 +401,7 @@ break;case"<bookViews":;case"<bookViews>":;case"</bookViews>":break;case"<workbo
 window.ensurePptx=()=>new Promise((res,rej)=>{if(window.PptxGenJS)return res();const s=document.createElement("script");s.src="pptxgen.bundle.js";s.onload=()=>window.PptxGenJS?res():rej(new Error("组件异常"));s.onerror=()=>rej(new Error("未找到 pptxgen.bundle.js（PPT 组件需与页面同目录）"));document.head.appendChild(s);});</script>
 <script>
 "use strict";
-window.APP_VERSION="v194";
+window.APP_VERSION="v195";
 "use strict";
 /* ================= 工具 ================= */
 /* 版本号：由 build.py 注入 window.APP_VERSION，显示在顶栏标题下方 */
@@ -2378,14 +2379,12 @@ function renderHome(){
   const week7=agenda.filter(a=>{const d=daysFromToday(a.date);return d>=0&&d<=7;}).slice(0,10);
   const sched=homeTodaySched();
   if(sched.items.length)window._homeCdItems=sched.items; /* 供 30 秒定时刷新 */
-  /* v192 首页课题进度一览：按最近节点排序+相对天数+逾期红标；「课题节点提醒」并入，随手记卡移除（完整列表在个人域） */
+  /* v194 首页课题进度一览：按最近节点排序+相对天数+逾期红标；v195 按用户要求恢复「最近随手记」卡并简化课题行（去进度条） */
+  const notes=State.data.notes.slice().sort((a,b)=>String(b.time||"").localeCompare(String(a.time||""))).slice(0,5);
   const projList=projSortList(State.data.projects);
   const projRows=projList.map(p=>{
     const nn=projNextNode(p),dead=p.status==="未立项"||p.status==="终止",done=p.status==="已结题";
     const od=nn&&nn.overdue?Math.abs(daysFromToday(nn.d)):0;
-    const stage=projStage(p.status);
-    const frac=done?100:dead?100:(stage===1?15:stage===2?(p.midDate?62:40):88);
-    const barCol=od?"var(--red,#dc2626)":done?"var(--green,#16a34a)":dead?"var(--line,#e2e8f0)":stage===3?"var(--orange,#d97706)":stage===2?"var(--green,#16a34a)":"var(--primary,#2563eb)";
     let badge;
     if(od)badge=`<span style="font-size:12px;color:var(--red,#dc2626);padding:1px 7px;border-radius:999px;background:var(--red-bg,#fef2f2);border:0.5px solid var(--red,#dc2626);white-space:nowrap">已逾期</span>`;
     else if(dead)badge=`<span style="font-size:12px;color:var(--text2,#64748b);padding:1px 7px;border-radius:999px;background:var(--bg,#f8fafc);border:0.5px solid var(--line,#e2e8f0);white-space:nowrap">${esc(p.status)}</span>`;
@@ -2395,8 +2394,7 @@ function renderHome(){
     const right=od?`结题 ${fmtMD(nn.d)} · 超期 ${od} 天`:done?"已结题":nn?`${nn.kind} ${fmtMD(nn.d)}`:"—";
     return `<div data-go="jks" data-sub="projects" style="display:flex;align-items:center;gap:10px;cursor:pointer;${od?`background:var(--red-bg,#fef2f2);border-radius:var(--radius,10px);padding:8px 12px;`:dead?"opacity:.55;":""}">
       ${badge}<span style="font-size:13px;flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;${dead?"text-decoration:line-through;color:var(--text2,#64748b);":""}${od?"font-weight:600;":""}">${esc(p.name)}${p.mine?" ⭐":""}</span>
-      ${done||dead?"":`<div style="width:80px;height:6px;border-radius:3px;background:var(--line,#e2e8f0);position:relative;overflow:hidden;flex-shrink:0"><div style="position:absolute;left:0;top:0;bottom:0;width:${frac}%;background:${barCol}"></div></div>`}
-      <span style="font-size:12px;color:${od?"var(--red,#dc2626)":"var(--text2,#64748b)"};white-space:nowrap;width:118px;text-align:right">${right}</span></div>`;
+      <span style="font-size:12px;color:${od?"var(--red,#dc2626)":"var(--text2,#64748b)"};white-space:nowrap;text-align:right">${right}</span></div>`;
   }).join("");
   const projSummary=`申报中 ${State.data.projects.filter(p=>p.status==="申报中").length} · 在研 ${State.data.projects.filter(p=>["已立项","中期检查"].includes(p.status)).length} · 待结题 ${State.data.projects.filter(p=>p.status==="待结题").length} · 已结题 ${State.data.projects.filter(p=>p.status==="已结题").length}`;
   const upcomingTasks=State.data.projTasks.filter(t=>!t.done&&t.due&&daysFromToday(t.due)>=0&&daysFromToday(t.due)<=7);
@@ -2429,10 +2427,14 @@ function renderHome(){
       <div class="flex"><button class="btn primary" data-act="qcTodo">→ 存为待办</button><button class="btn" data-act="qcNote">→ 存入随手记</button></div>
     </div>
   </div>
-  <div class="card hm-proj"><h3>🔬 课题进度一览 <span class="sub">${projSummary} · 越临近越靠前</span>
+  <div class="grid2">
+    <div class="card hm-proj"><h3>🔬 课题进度一览 <span class="sub">${projSummary}</span>
       <span class="spacer"></span><button class="btn sm" data-go="jks" data-sub="projects">教科室台账 →</button></h3>
       ${projRows||"<div class='empty'>还没有登记课题 —— 到教科室「课题台账」新增</div>"}
       ${upcomingTasks.length?upcomingTasks.map(t=>`<div class="ag-item"><span class="d">${fmtMD(t.due)}</span><span>📌 ${esc(t.title)}（${esc(t.proj||"")}）</span></div>`).join(""):""}
+    </div>
+    <div class="card hm-note"><h3>🕒 最近随手记</h3>
+      ${notes.length?notes.map(n=>`<div class="ag-item"><span class="d">${esc((n.time||"").slice(5,16))}</span><span style="white-space:normal">${esc(n.text)}${n.tags?` <span class="tag t-teal">${esc(n.tags)}</span>`:""}</span></div>`).join(""):`<div class="empty">还没有随手记 —— 用上面「快速记录」随时记一条</div>`}
     </div>
   </div>`;
 }
