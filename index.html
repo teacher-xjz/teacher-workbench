@@ -359,10 +359,10 @@ canvas.chart{width:100%;display:block}
   /* 首页三列网格（仅 home 路由，body.home3 门控保留）；v195 六卡均分 3×2（用户拍板双数对称）：
      上排 待办|今天的课|近7天，下排 课题一览|快速记录|最近随手记；v196 等高：去掉 align-items:start
      （默认 stretch 同排自动等高）+ 卡内 flex 纵向布局（标题固定顶、内容填充、空态垂直居中） */
-  body.home3 #main{display:grid;grid-template-columns:repeat(3,1fr);gap:20px;
+  body.home3 #main{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:20px;
     grid-template-areas:"todo cls week" "proj quick note"}
   body.home3 #main>.grid2{display:contents}
-  body.home3 #main>.grid2>.card,body.home3 #main>.card{margin-bottom:0;display:flex;flex-direction:column}
+  body.home3 #main>.grid2>.card,body.home3 #main>.card{margin-bottom:0;display:flex;flex-direction:column;min-width:0;overflow:hidden}
   body.home3 .card>h3{flex-shrink:0}
   body.home3 .card>.empty{margin:auto 0}
   body.home3 .hm-todo{grid-area:todo}
@@ -407,7 +407,7 @@ break;case"<bookViews":;case"<bookViews>":;case"</bookViews>":break;case"<workbo
 window.ensurePptx=()=>new Promise((res,rej)=>{if(window.PptxGenJS)return res();const s=document.createElement("script");s.src="pptxgen.bundle.js";s.onload=()=>window.PptxGenJS?res():rej(new Error("组件异常"));s.onerror=()=>rej(new Error("未找到 pptxgen.bundle.js（PPT 组件需与页面同目录）"));document.head.appendChild(s);});</script>
 <script>
 "use strict";
-window.APP_VERSION="v196";
+window.APP_VERSION="v197";
 "use strict";
 /* ================= 工具 ================= */
 /* 版本号：由 build.py 注入 window.APP_VERSION，显示在顶栏标题下方 */
@@ -2402,7 +2402,7 @@ function renderHome(){
     else badge=`<span style="font-size:12px;color:var(--text2,#64748b);padding:1px 7px;border-radius:999px;background:var(--bg,#f8fafc);border:0.5px solid var(--line,#e2e8f0);white-space:nowrap">${esc(p.status||"—")}</span>`;
     const right=od?`结题 ${fmtMD(nn.d)} · 超期 ${od} 天`:done?"已结题":nn?`${nn.kind} ${fmtMD(nn.d)}`:"—";
     return `<div data-go="jks" data-sub="projects" style="display:flex;align-items:center;gap:10px;cursor:pointer;${od?`background:var(--red-bg,#fef2f2);border-radius:var(--radius,10px);padding:8px 12px;`:dead?"opacity:.55;":""}">
-      ${badge}<span style="font-size:13px;flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;${dead?"text-decoration:line-through;color:var(--text2,#64748b);":""}${od?"font-weight:600;":""}">${esc(p.name)}${p.mine?" ⭐":""}</span>
+      ${badge}<span style="font-size:13px;flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;${dead?"text-decoration:line-through;color:var(--text2,#64748b);":""}${od?"font-weight:600;":""}">${esc(p.name)}${p.mine?" ⭐":""}</span>
       <span style="font-size:12px;color:${od?"var(--red,#dc2626)":"var(--text2,#64748b)"};white-space:nowrap;text-align:right">${right}</span></div>`;
   });
   const projSummary=`申报中 ${State.data.projects.filter(p=>p.status==="申报中").length} · 在研 ${State.data.projects.filter(p=>["已立项","中期检查"].includes(p.status)).length} · 待结题 ${State.data.projects.filter(p=>p.status==="待结题").length} · 已结题 ${State.data.projects.filter(p=>p.status==="已结题").length}`;
