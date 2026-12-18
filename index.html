@@ -425,7 +425,7 @@ break;case"<bookViews":;case"<bookViews>":;case"</bookViews>":break;case"<workbo
 window.ensurePptx=()=>new Promise((res,rej)=>{if(window.PptxGenJS)return res();const s=document.createElement("script");s.src="pptxgen.bundle.js";s.onload=()=>window.PptxGenJS?res():rej(new Error("组件异常"));s.onerror=()=>rej(new Error("未找到 pptxgen.bundle.js（PPT 组件需与页面同目录）"));document.head.appendChild(s);});</script>
 <script>
 "use strict";
-window.APP_VERSION="v202";
+window.APP_VERSION="v203";
 "use strict";
 /* ================= 工具 ================= */
 /* 版本号：由 build.py 注入 window.APP_VERSION，显示在顶栏标题下方 */
@@ -2481,7 +2481,7 @@ function renderHome(){
       ${!projRowsAll.length?"<div class='empty'>还没有登记课题 —— 到教科室「课题台账」新增</div>":""}
     </div>
     <div class="card hm-radar"><h3>📡 申报雷达 <span class="sub">${radarUnread?`<span class="tag t-blue">${radarUnread} 条未读</span>`:"课题申报 / 评奖 · 新情报自动提醒"}</span>
-      <span class="spacer"></span><button class="btn sm" data-act="radarLoad" data-force="1">🔄 刷新</button></h3>
+      <span class="spacer"></span><span class="hm-btns"><button class="btn sm" data-go="jks" data-sub="radar">📡 雷达页 →</button><button class="btn sm" data-act="radarLoad" data-force="1">🔄 刷新</button></span></h3>
       ${State._radarNotices?(radarShow.length?radarRows.join(""):`<div class="empty">暂无情报，等下一轮扫描</div>`)
         :`<div class="empty">${ghOk?"⏳ 正在获取情报…":"未连接云端同步，暂取不到情报 —— 到「设置 → 数据同步」连接后自动拉取"}</div>`}
       ${moreFoot(radarRest,"jks","radar","雷达详情")}
@@ -4232,6 +4232,11 @@ AppModule({id:"jks",icon:"lab",label:"教科室",order:3,render:renderJks});
    数据流：配置存 settings.radar（随配置云同步）并推私仓 radar/config.json（AI 读）；
    情报 radar/notifications.json 与请求 radar/requests.json 由 AI 自动化写入/消费（工作台读写）。 */
 const RADAR_KWS_DEF=["课题申报","评选通知","展评活动","论文评选","教学竞赛","作文大赛","优质课","命题竞赛","作业设计","诵读","征文","班主任","成果奖","课题结题"];
+/* v203 内置默认站点：国家/四川智慧中小学平台（智慧教育平台有很多活动：精品课评选/案例征集/基本功展示等，AI 扫描来源） */
+const RADAR_SITES_DEF=[
+  {name:"国家中小学智慧教育平台·活动",url:"https://basic.smartedu.cn/activity"},
+  {name:"四川省智慧教育平台·活动",url:"https://basic.sc.smartedu.cn/hd/"}
+];
 /* v200 学段过滤：只要初中/高中。排除词命中即挡，但标题含豁免词（如"中小学"）放行防误伤 */
 const RADAR_EXPEL_DEF=["幼儿园","学前教育","小学","大学","高校","本科","专科","职业学院","职业技术学院","中职","中等职业","中专","师范院校附属小学","研究生"];
 const RADAR_EXEMPT_DEF=["中小学","中学生","中学","全县","全市","全省","全国","初中","高中"];
@@ -4251,6 +4256,8 @@ function radarCfg(){
   let m=State.meta.settings;if(!m||typeof m!=="object"){m={};State.meta.settings=m;}
   m.radar=m.radar||{sites:[],kws:RADAR_KWS_DEF.slice(),freq:"weekly"};
   if(!Array.isArray(m.radar.sites))m.radar.sites=[];
+  /* v203 默认站点补全：内置智慧平台站点缺哪个补哪个（按 name 幂等，不动用户已配站点） */
+  for(const s of RADAR_SITES_DEF){if(!m.radar.sites.some(x=>x&&x.name===s.name))m.radar.sites.push({name:s.name,url:s.url});}
   if(!Array.isArray(m.radar.kws))m.radar.kws=RADAR_KWS_DEF.slice();
   if(!m.radar.freq)m.radar.freq="weekly";
   if(!Array.isArray(m.radar.expel))m.radar.expel=RADAR_EXPEL_DEF.slice();
@@ -4285,6 +4292,14 @@ function radarCat(x){
   const c=RADAR_CATS.find(c=>c.kws.some(k=>t.includes(k)));
   return c?c.k:"其他";
 }
+/* v202 7天自动清除（用户拍板）：截止日已过 7 天、或无截止日但发布已超 7 天的 → 自动不显示；
+   私仓由 AI 每周扫描时按同规则物理清理，本端只做显示兜底（calendar 不受影响） */
+function radarAlive(x){
+  const d=(x.deadline||"")||(x.date||"");
+  if(!d)return true;
+  const diff=daysFromToday(d);
+  return diff==null||isNaN(diff)||diff>=-7;
+}
 function radarIsYw(x){return /语文/.test((x.title||"")+" "+(x.tag||"")+" "+(x.note||""));}
 /* 组内排序：未截止的在前（临期最急→按剩余天数升序），无截止的按日期倒序，已截止沉底 */
 function radarSort(a,b){
@@ -4305,7 +4320,7 @@ function radarView(){
   const st=State._radarNotices;
   /* v200：学段过滤 → 按类分组 → 组内排序（申报类强显示，结果类弱显示折叠） */
   const seen=radarSeen();
-  const all=((st&&st.items)||[]).filter(radarPass);
+  const all=((st&&st.items)||[]).filter(radarAlive).filter(radarPass);
   const groups={};all.forEach(x=>{(groups[radarCat(x)]=groups[radarCat(x)]||[]).push(x);});
   const mainCats=["课题申报","竞赛·展评","论文·评选"].map(k=>({k,items:(groups[k]||[]).slice().sort(radarSort)})).filter(g=>g.items.length);
   const resItems=(groups["结果·公示"]||[]).slice().sort(radarSort);
@@ -4347,7 +4362,7 @@ function radarView(){
 }
 /* v199 首页雷达卡口径；v200：学段过滤 + 只显示申报/竞赛两类未截止的（结果公示、培训政策不进首页） */
 function radarHomeItems(){
-  return ((State._radarNotices&&State._radarNotices.items)||[]).filter(radarPass)
+  return ((State._radarNotices&&State._radarNotices.items)||[]).filter(radarAlive).filter(radarPass)
     .filter(x=>{const c=radarCat(x);return c==="课题申报"||c==="竞赛·展评";})
     .filter(x=>!(x.deadline&&daysFromToday(x.deadline)<0))
     .sort(radarSort);
