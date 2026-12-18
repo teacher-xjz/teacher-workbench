@@ -251,6 +251,9 @@ table.tb tr.hl td{background:#fffbeb}
 @media(max-width:640px){.hero-greet{font-size:16px}.hpill{padding:2px 9px;font-size:12px}}
 /* 提醒列表 */
 .ag-item{display:flex;gap:10px;padding:10px 6px;border-bottom:1px solid var(--line);align-items:baseline;font-size:14.5px}
+/* v196 内容预算页脚：还有 N 条 → （flex 卡内 margin-top:auto 沉底，普通流式照常） */
+.ag-more{font-size:12.5px;color:var(--primary,#2563eb);cursor:pointer;padding:8px 4px 2px;text-align:center;border-top:0.5px solid var(--line,#e2e8f0);margin-top:auto;user-select:none}
+.ag-more:hover{background:var(--bg,#f8fafc);border-radius:var(--radius,10px)}
 .ag-item:last-child{border-bottom:none}
 .ag-item .d{color:var(--text2);font-size:13px;flex:0 0 92px}
 /* 图表 */
@@ -354,11 +357,14 @@ canvas.chart{width:100%;display:block}
 }
 @media(min-width:1100px){
   /* 首页三列网格（仅 home 路由，body.home3 门控保留）；v195 六卡均分 3×2（用户拍板双数对称）：
-     上排 待办|今天的课|近7天，下排 课题一览|快速记录|最近随手记 */
+     上排 待办|今天的课|近7天，下排 课题一览|快速记录|最近随手记；v196 等高：去掉 align-items:start
+     （默认 stretch 同排自动等高）+ 卡内 flex 纵向布局（标题固定顶、内容填充、空态垂直居中） */
   body.home3 #main{display:grid;grid-template-columns:repeat(3,1fr);gap:20px;
-    grid-template-areas:"todo cls week" "proj quick note";align-items:start}
+    grid-template-areas:"todo cls week" "proj quick note"}
   body.home3 #main>.grid2{display:contents}
-  body.home3 #main>.grid2>.card,body.home3 #main>.card{margin-bottom:0}
+  body.home3 #main>.grid2>.card,body.home3 #main>.card{margin-bottom:0;display:flex;flex-direction:column}
+  body.home3 .card>h3{flex-shrink:0}
+  body.home3 .card>.empty{margin:auto 0}
   body.home3 .hm-todo{grid-area:todo}
   body.home3 .hm-cls{grid-area:cls}
   body.home3 .hm-week{grid-area:week}
@@ -401,7 +407,7 @@ break;case"<bookViews":;case"<bookViews>":;case"</bookViews>":break;case"<workbo
 window.ensurePptx=()=>new Promise((res,rej)=>{if(window.PptxGenJS)return res();const s=document.createElement("script");s.src="pptxgen.bundle.js";s.onload=()=>window.PptxGenJS?res():rej(new Error("组件异常"));s.onerror=()=>rej(new Error("未找到 pptxgen.bundle.js（PPT 组件需与页面同目录）"));document.head.appendChild(s);});</script>
 <script>
 "use strict";
-window.APP_VERSION="v195";
+window.APP_VERSION="v196";
 "use strict";
 /* ================= 工具 ================= */
 /* 版本号：由 build.py 注入 window.APP_VERSION，显示在顶栏标题下方 */
@@ -2370,6 +2376,8 @@ function heroBar(){
     </div>
   </div>`;
 }
+/* ===== v196 内容预算：每卡限条数 + 页脚"还有 N 条 →"。卡的高度从此由设计决定，不由当天数据决定 ===== */
+function moreFoot(rest,go,sub,label){return rest>0?`<div class="ag-more" data-go="${go}"${sub?` data-sub="${sub}"`:""}>${label}还有 ${rest} 条 →</div>`:"";}
 function renderHome(){
   const today=todayStr();
   const todos=State.data.todos.filter(t=>!t.done);
@@ -2380,7 +2388,8 @@ function renderHome(){
   const sched=homeTodaySched();
   if(sched.items.length)window._homeCdItems=sched.items; /* 供 30 秒定时刷新 */
   /* v194 首页课题进度一览：按最近节点排序+相对天数+逾期红标；v195 按用户要求恢复「最近随手记」卡并简化课题行（去进度条） */
-  const notes=State.data.notes.slice().sort((a,b)=>String(b.time||"").localeCompare(String(a.time||""))).slice(0,5);
+  const notesAll=State.data.notes.slice().sort((a,b)=>String(b.time||"").localeCompare(String(a.time||"")));
+  const notes=notesAll.slice(0,5);const notesRest=notesAll.length-notes.length;
   const projList=projSortList(State.data.projects);
   const projRows=projList.map(p=>{
     const nn=projNextNode(p),dead=p.status==="未立项"||p.status==="终止",done=p.status==="已结题";
@@ -2395,17 +2404,23 @@ function renderHome(){
     return `<div data-go="jks" data-sub="projects" style="display:flex;align-items:center;gap:10px;cursor:pointer;${od?`background:var(--red-bg,#fef2f2);border-radius:var(--radius,10px);padding:8px 12px;`:dead?"opacity:.55;":""}">
       ${badge}<span style="font-size:13px;flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;${dead?"text-decoration:line-through;color:var(--text2,#64748b);":""}${od?"font-weight:600;":""}">${esc(p.name)}${p.mine?" ⭐":""}</span>
       <span style="font-size:12px;color:${od?"var(--red,#dc2626)":"var(--text2,#64748b)"};white-space:nowrap;text-align:right">${right}</span></div>`;
-  }).join("");
+  });
   const projSummary=`申报中 ${State.data.projects.filter(p=>p.status==="申报中").length} · 在研 ${State.data.projects.filter(p=>["已立项","中期检查"].includes(p.status)).length} · 待结题 ${State.data.projects.filter(p=>p.status==="待结题").length} · 已结题 ${State.data.projects.filter(p=>p.status==="已结题").length}`;
   const upcomingTasks=State.data.projTasks.filter(t=>!t.done&&t.due&&daysFromToday(t.due)>=0&&daysFromToday(t.due)<=7);
+  /* v196 内容预算：待办(5)/近7天(5)/课题(5)/随手记(5) 四张列表卡限额，超出走页脚链接 */
+  const todoRows=[...overdue.map(t=>todoItemHtml(t,true)),...todayTodos.map(t=>todoItemHtml(t))];
+  const todoShow=todoRows.slice(0,5),todoRest=todoRows.length-5;
+  const weekShow=week7.slice(0,5);
+  const projRowsAll=[...projRows,...upcomingTasks.map(t=>`<div class="ag-item"><span class="d">${fmtMD(t.due)}</span><span>📌 ${esc(t.title)}（${esc(t.proj||"")}）</span></div>`)];
+  const projShow=projRowsAll.slice(0,5),projRest=projRowsAll.length-5;
   /* v135 快捷入口已融合进 hero 蓝条（hero-quick），此处不再渲染独立卡排 */
   return `
   <div class="grid2">
     <div class="card hm-todo"><h3>⏰ 待办事项 <span class="sub">${overdue.length?`<span class="tag t-red">${overdue.length} 项逾期</span>`:""}今天 ${todayTodos.length} 项</span>
       <span class="spacer"></span><button class="btn sm" data-go="gr" data-sub="todos">全部待办 →</button></h3>
-      ${overdue.map(t=>todoItemHtml(t,true)).join("")||""}
-      ${todayTodos.map(t=>todoItemHtml(t)).join("")||""}
-      ${!overdue.length&&!todayTodos.length?`<div class="empty">今天没有到期事项 ✨</div>`:""}
+      ${todoShow.join("")}
+      ${moreFoot(todoRest,"gr","todos","全部待办")}
+      ${!todoRows.length?`<div class="empty">今天没有到期事项 ✨</div>`:""}
     </div>
     ${visitorView()?`<div class="card hm-cls"><h3>📅 今天的课</h3><div class="empty">访客模式不含班级课表（属班级域数据）</div></div>`
     :`<div class="card hm-cls"><h3>📅 今天的课 <span class="sub">${esc(sched.day)}<span class="muted"> · 已结束的自动收起</span></span>
@@ -2416,7 +2431,9 @@ function renderHome(){
   </div>
   <div class="grid2">
     <div class="card hm-week"><h3>🗓 近7天安排 <span class="sub">日程 / 考试 / 监考 / 课题节点 / 截止事项</span></h3>
-      ${week7.length?week7.map(a=>`<div class="ag-item"><span class="d">${fmtMD(a.date)} ${WEEK[dateD(a.date).getDay()]}</span><span>${esc(a.text)}</span></div>`).join(""):`<div class="empty">未来 7 天暂无安排</div>`}
+      ${weekShow.map(a=>`<div class="ag-item"><span class="d">${fmtMD(a.date)} ${WEEK[dateD(a.date).getDay()]}</span><span>${esc(a.text)}</span></div>`).join("")}
+      ${moreFoot(week7.length-weekShow.length,"gr","events","近7天全部")}
+      ${!week7.length?`<div class="empty">未来 7 天暂无安排</div>`:""}
     </div>
     <div class="card hm-quick"><h3>✏ 快速记录</h3>
       <div class="frow">
@@ -2430,11 +2447,13 @@ function renderHome(){
   <div class="grid2">
     <div class="card hm-proj"><h3>🔬 课题进度一览 <span class="sub">${projSummary}</span>
       <span class="spacer"></span><button class="btn sm" data-go="jks" data-sub="projects">教科室台账 →</button></h3>
-      ${projRows||"<div class='empty'>还没有登记课题 —— 到教科室「课题台账」新增</div>"}
-      ${upcomingTasks.length?upcomingTasks.map(t=>`<div class="ag-item"><span class="d">${fmtMD(t.due)}</span><span>📌 ${esc(t.title)}（${esc(t.proj||"")}）</span></div>`).join(""):""}
+      ${projShow.join("")}
+      ${moreFoot(projRest,"jks","projects","全部课题")}
+      ${!projRowsAll.length?"<div class='empty'>还没有登记课题 —— 到教科室「课题台账」新增</div>":""}
     </div>
     <div class="card hm-note"><h3>🕒 最近随手记</h3>
       ${notes.length?notes.map(n=>`<div class="ag-item"><span class="d">${esc((n.time||"").slice(5,16))}</span><span style="white-space:normal">${esc(n.text)}${n.tags?` <span class="tag t-teal">${esc(n.tags)}</span>`:""}</span></div>`).join(""):`<div class="empty">还没有随手记 —— 用上面「快速记录」随时记一条</div>`}
+      ${moreFoot(notesRest,"gr","notes","随手记")}
     </div>
   </div>`;
 }
