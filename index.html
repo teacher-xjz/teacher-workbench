@@ -358,8 +358,10 @@ canvas.chart{width:100%;display:block}
 @media(min-width:1100px){
   /* 首页三列网格（仅 home 路由，body.home3 门控保留）；v195 六卡均分 3×2（用户拍板双数对称）：
      上排 待办|今天的课|近7天，下排 课题一览|快速记录|最近随手记；v196 等高：去掉 align-items:start
-     （默认 stretch 同排自动等高）+ 卡内 flex 纵向布局（标题固定顶、内容填充、空态垂直居中） */
-  body.home3 #main{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:20px;
+     （默认 stretch 同排自动等高）+ 卡内 flex 纵向布局（标题固定顶、内容填充、空态垂直居中）；
+     v198：中列（今天的课/快速记录）放宽 1.15 倍 + 三卡整体扁平化（时间轴单行/行距收紧），
+     待办·今天的课·近7天三卡等高仍由 stretch 保证 */
+  body.home3 #main{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr) minmax(0,1fr);gap:20px;
     grid-template-areas:"todo cls week" "proj quick note"}
   body.home3 #main>.grid2{display:contents}
   body.home3 #main>.grid2>.card,body.home3 #main>.card{margin-bottom:0;display:flex;flex-direction:column;min-width:0;overflow:hidden}
@@ -371,6 +373,17 @@ canvas.chart{width:100%;display:block}
   body.home3 .hm-proj{grid-area:proj}
   body.home3 .hm-quick{grid-area:quick}
   body.home3 .hm-note{grid-area:note}
+  /* v198 扁平化（以「今天的课」为基准整体压一档）：时间轴压单行、绿条收窄、待办/近7天行距收紧；
+     班级课表/个人课表两按钮并排不换行；三卡等高规则不动（stretch） */
+  body.home3 .hm-btns{display:flex;gap:8px;flex:none;flex-wrap:nowrap}
+  body.home3 .hm-todo .todo-item{padding:6px 4px}
+  body.home3 .hm-week .ag-item{padding:6px}
+  body.home3 .hm-cls .tl-item{padding:0 0 8px 18px}
+  body.home3 .hm-cls .tl-top{flex-wrap:nowrap;min-width:0}
+  body.home3 .hm-cls .tl-top .muted{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  body.home3 .hm-cls .tl-cd{padding:4px 8px;gap:2px;align-self:center}
+  body.home3 .hm-cls .tl-cd .cd-track{height:5px}
+  body.home3 #homeClsBar{padding:5px 10px;margin-bottom:8px;font-size:12px}
 }
 </style>
 </head>
@@ -407,7 +420,7 @@ break;case"<bookViews":;case"<bookViews>":;case"</bookViews>":break;case"<workbo
 window.ensurePptx=()=>new Promise((res,rej)=>{if(window.PptxGenJS)return res();const s=document.createElement("script");s.src="pptxgen.bundle.js";s.onload=()=>window.PptxGenJS?res():rej(new Error("组件异常"));s.onerror=()=>rej(new Error("未找到 pptxgen.bundle.js（PPT 组件需与页面同目录）"));document.head.appendChild(s);});</script>
 <script>
 "use strict";
-window.APP_VERSION="v197";
+window.APP_VERSION="v198";
 "use strict";
 /* ================= 工具 ================= */
 /* 版本号：由 build.py 注入 window.APP_VERSION，显示在顶栏标题下方 */
@@ -2306,7 +2319,7 @@ function homeClsBarHtml(){
   /* v137：今天有课但此刻不在任何节次内（节次间空档/全部上完）→ 常驻显示，不再开天窗 */
   if(!inner&&periods.some(p=>p.type==="class"&&val(p)))inner=`<span style="flex:none">✅ 今日课程已结束</span>`;
   if(!inner)return "";
-  return `<div id="homeClsBar" style="display:flex;align-items:center;gap:10px;background:#f0fdf4;border:1px solid #86efac;border-radius:8px;padding:7px 12px;margin-bottom:10px;font-size:12.5px;color:#166534;max-width:100%">
+  return `<div id="homeClsBar" style="display:flex;align-items:center;gap:10px;background:#f0fdf4;border:1px solid #86efac;border-radius:8px;padding:5px 10px;margin-bottom:8px;font-size:12px;color:#166534;max-width:100%">
     <span style="font-weight:600;flex:none">🏫 ${escA(clsLabel(String(settings().cls||"").replace(/班$/,"")))}课表</span>${inner}</div>`;
 }
 function homeTlHtml(){
@@ -2334,8 +2347,7 @@ function homeTlHtml(){
       cd=cdInline(gap<1?"马上开始":`距开始 ${gap} 分钟`,cdTier(gap),pct,`${cdHM(x.r[0])} 上课`);
     }
     return `<div class="tl-item${isNow?" now":""}"><span class="tl-dot"></span>
-      <div class="tl-main"><div class="tl-top"><b>${esc(x.title)}</b><span class="muted">${esc(x.time)}</span>${isNow?'<span class="tag t-green">进行中</span>':""}</div>
-      <div class="tl-subj" style="color:${subjColor(x.v.split(/\s+/)[0])}">${esc(x.v)}</div></div>
+      <div class="tl-main"><div class="tl-top"><b style="color:${subjColor(x.v.split(/\s+/)[0])}">${esc(x.v)}</b><span class="muted">${esc(x.title)} · ${esc(x.time)}</span>${isNow?'<span class="tag t-green">进行中</span>':""}</div></div>
       ${cd?`<div class="tl-cd">${cd}</div>`:""}</div>`;
   }).join("")+`</div>`;
 }
@@ -2424,7 +2436,7 @@ function renderHome(){
     </div>
     ${visitorView()?`<div class="card hm-cls"><h3>📅 今天的课</h3><div class="empty">访客模式不含班级课表（属班级域数据）</div></div>`
     :`<div class="card hm-cls"><h3>📅 今天的课 <span class="sub">${esc(sched.day)}<span class="muted"> · 已结束的自动收起</span></span>
-      <span class="spacer"></span><button class="btn sm" data-go="bzr" data-sub="sched">班级课表 →</button><button class="btn sm" data-go="gr" data-sub="mysched">个人课表 →</button></h3>
+      <span class="spacer"></span><span class="hm-btns"><button class="btn sm" data-go="bzr" data-sub="sched">班级课表 →</button><button class="btn sm" data-go="gr" data-sub="mysched">个人课表 →</button></span></h3>
       <div id="homeClsBarBox">${homeClsBarHtml()}</div>
       <div id="homeTlBox">${homeTlHtml()}</div>
     </div>`}
