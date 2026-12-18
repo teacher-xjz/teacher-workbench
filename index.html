@@ -393,7 +393,7 @@ break;case"<bookViews":;case"<bookViews>":;case"</bookViews>":break;case"<workbo
 window.ensurePptx=()=>new Promise((res,rej)=>{if(window.PptxGenJS)return res();const s=document.createElement("script");s.src="pptxgen.bundle.js";s.onload=()=>window.PptxGenJS?res():rej(new Error("组件异常"));s.onerror=()=>rej(new Error("未找到 pptxgen.bundle.js（PPT 组件需与页面同目录）"));document.head.appendChild(s);});</script>
 <script>
 "use strict";
-window.APP_VERSION="v191";
+window.APP_VERSION="v192";
 "use strict";
 /* ================= 工具 ================= */
 /* 版本号：由 build.py 注入 window.APP_VERSION，显示在顶栏标题下方 */
@@ -472,7 +472,14 @@ async function loadData(){
   for(const s of DB.stores)State.data[s]=await DB.all(s);
 }
 async function saveMeta(k,v){if(State.gradView){toast("📖 正在查阅历史届别（只读），写入已拦截");return;}State.meta[k]=v;(State.meta.metaTime=State.meta.metaTime||{})[k]=Date.now();if(k==="settings"&&typeof examsStatsBump==="function")examsStatsBump(); /* v191：口径/达标线变了，考试统计缓存全部作废 */await DB.metaSet(k,v);await DB.metaSet("metaTime",State.meta.metaTime);if(typeof Sync!=="undefined")Sync.noteChange(k);}
-async function putRec(store,obj){if(State.gradView){toast("📖 正在查阅历史届别（只读），写入已拦截");return;}obj.id=obj.id||uid();obj._ut=Date.now();await DB.put(store,obj);const arr=State.data[store];const i=arr.findIndex(x=>x.id===obj.id);if(i>=0)arr[i]=obj;else arr.push(obj);if(typeof Sync!=="undefined"){if(store==="exams")Sync.examsChanged();else if(store==="comm"){if(typeof CommSync!=="undefined")CommSync.changed();}else Sync.noteChange(store);}}
+async function putRec(store,obj){if(State.gradView){toast("📖 正在查阅历史届别（只读），写入已拦截");return;}obj.id=obj.id||uid();obj._ut=Date.now();
+  /* v192 课题状态变更留痕：状态改动自动记 hist（最近 20 条，随记录上云同步）；0001-01-01 空占位归一为 "" */
+  if(store==="projects"){
+    const _arr=State.data.projects||[],_old=obj.id?_arr.find(x=>x.id===obj.id):null;
+    if(_old&&_old.status&&obj.status&&_old.status!==obj.status)obj.hist=[{t:Date.now(),from:_old.status,to:obj.status}].concat(obj.hist||[]).slice(0,20);
+    for(const _dk of["applyDate","startDate","midDate","endDate"])if(obj[_dk]==="0001-01-01")obj[_dk]="";
+  }
+  await DB.put(store,obj);const arr=State.data[store];const i=arr.findIndex(x=>x.id===obj.id);if(i>=0)arr[i]=obj;else arr.push(obj);if(typeof Sync!=="undefined"){if(store==="exams")Sync.examsChanged();else if(store==="comm"){if(typeof CommSync!=="undefined")CommSync.changed();}else Sync.noteChange(store);}}
 async function delRec(store,id){await DB.del(store,id);State.data[store]=State.data[store].filter(x=>x.id!==id);if(typeof Sync!=="undefined"){if(store==="exams")Sync.examsChanged();else if(store==="comm"){if(typeof CommSync!=="undefined")CommSync.changed();}else Sync.noteChange(store);}}
 function metaGet(k,def){return State.meta[k]!==undefined&&State.meta[k]!==null?State.meta[k]:def;}
 /* ================= 设置默认值 ================= */
@@ -1524,11 +1531,14 @@ const CRUDCFG={
     {k:"title",label:"标题",req:1,w:1.6},{k:"type",label:"类型",type:"select",opts:["方案","新闻","总结","通知","报告","其他"],w:.7},
     {k:"date",label:"日期",type:"date",w:.8},{k:"place",label:"存放位置",w:1.2},{k:"note",label:"备注",w:1.4}],
     cols:[{label:"标题",k:"title"},{label:"类型",k:"type",ctr:1},{label:"日期",k:"date",ctr:1},{label:"存放位置",k:"place"},{label:"备注",k:"note"}]},
+  /* v192 课题生命周期：申报时间 applyDate + 立项编号 projNo + 结题证书号 certNo + 未立项/终止状态 */
   projects:{title:"课题台账",fields:[
     {k:"name",label:"课题名称",req:1,w:2},{k:"leader",label:"主持人",w:.8},{k:"members",label:"参与人",w:1},
     {k:"level",label:"级别",type:"select",opts:["国家级","省级","市级","县级","校级"],w:.7},
-    {k:"org",label:"立项单位",w:1},{k:"startDate",label:"立项时间",type:"date",w:.8},
-    {k:"status",label:"状态",type:"select",opts:["申报中","已立项","中期检查","待结题","已结题"],w:.8},
+    {k:"org",label:"立项单位",w:1},{k:"applyDate",label:"申报时间",type:"date",w:.8},
+    {k:"startDate",label:"立项时间",type:"date",w:.8},
+    {k:"status",label:"状态",type:"select",opts:["申报中","已立项","中期检查","待结题","已结题","未立项","终止"],w:.8},
+    {k:"projNo",label:"立项编号",w:1},{k:"certNo",label:"结题证书号",w:1},
     {k:"midDate",label:"中期检查日期",type:"date",w:.9},{k:"endDate",label:"结题截止",type:"date",w:.9},
     {k:"materials",label:"材料清单",type:"textarea",w:2},{k:"mine",label:"我的课题",type:"checkbox",w:.6},
     {k:"note",label:"备注",type:"textarea",w:2}],
@@ -1585,7 +1595,60 @@ const CRUDCFG={
       {label:"要点",k:"points",f:r=>`<span style="white-space:pre-line;display:inline-block;max-width:480px">${esc(r.points||"—")}</span>`},
       {label:"路径",k:"path",f:r=>`<span style="white-space:normal;display:inline-block;max-width:180px" class="muted">${esc(r.path||"—")}</span>`}]},
 };
-function stTag(s){const m={"撰写中":"t-orange","待审核":"t-blue","已申报":"t-blue","申报中":"t-blue","已立项":"t-green","中期检查":"t-purple","待结题":"t-orange","已完成":"t-green","已获奖":"t-green","已结题":"t-green","未获奖":"t-gray"};return `<span class="tag ${m[s]||"t-gray"}">${esc(s||"—")}</span>`;}
+function stTag(s){const m={"撰写中":"t-orange","待审核":"t-blue","已申报":"t-blue","申报中":"t-blue","已立项":"t-green","中期检查":"t-purple","待结题":"t-orange","已完成":"t-green","已获奖":"t-green","已结题":"t-green","未获奖":"t-gray","未立项":"t-gray","终止":"t-gray"};return `<span class="tag ${m[s]||"t-gray"}">${esc(s||"—")}</span>`;}
+/* v192 课题阶段口径：三段（申请→研究→结题）+ 返回每条课题的下一个要面对的节点日期（中期/结题，过期结题=逾期） */
+const PROJ_DONE_ST=["已结题","未立项","终止"];
+function projStage(st){if(st==="申报中"||st==="未立项")return 1;if(st==="已立项"||st==="中期检查"||st==="终止")return 2;return 3;} /* 终止按其停留位置标 ✗（研究段）；待结题/已结题=3 */
+function projNextNode(p){ /* 下一个节点：未来中期优先，其次未来结题；结题已过=逾期（返回 {d:date,overdue:bool}） */
+  if(PROJ_DONE_ST.includes(p.status))return null;
+  const now=todayStr();
+  if(p.midDate&&p.midDate>=now)return{d:p.midDate,kind:"中期"};
+  if(p.endDate){if(p.endDate>=now)return{d:p.endDate,kind:"结题"};return{d:p.endDate,kind:"结题",overdue:true};}
+  return null;
+}
+function projDate(v){return !v||v==="0001-01-01"?"—":v;}
+/* v192 首页/台账共用排序：逾期最前 → 按下一个节点从近到远 → 已结题 → 未立项/终止沉底 */
+function projSortList(list){
+  const act=[],fin=[],dead=[];
+  for(const p of list){if(!p)continue;if(PROJ_DONE_ST.includes(p.status)){(p.status==="已结题"?fin:dead).push(p);}else act.push(p);}
+  act.sort((a,b)=>{const na=projNextNode(a),nb=projNextNode(b);const oa=na&&na.overdue?1:0,ob=nb&&nb.overdue?1:0;if(oa!==ob)return ob-oa;
+    return (na?na.d:"9999").localeCompare(nb?nb.d:"9999")||String(a.name||"").localeCompare(String(b.name||""));});
+  return act.concat(fin,dead);
+}
+/* v192 三段时间轴卡片（台账页与首页一览共用口径）：申请→研究→结题 */
+function projCardHtml(p,opts){
+  opts=opts||{};
+  const stage=projStage(p.status),dead=p.status==="未立项"||p.status==="终止",done=p.status==="已结题";
+  const nn=projNextNode(p),od=nn&&nn.overdue?Math.abs(daysFromToday(nn.d)):0;
+  const cOK="var(--green,#16a34a)",cGO="var(--primary,#2563eb)",cAM="var(--orange,#d97706)",cSTOP="var(--text2,#64748b)",cLINE="var(--line,#e2e8f0)",cRED="var(--red,#dc2626)";
+  const dot=(fill,border,txt,col)=>`<div style="width:22px;height:22px;margin:0 auto;border-radius:50%;border:2px solid ${border};background:${fill};${txt?`color:${col};font-size:11px;font-weight:500;display:flex;align-items:center;justify-content:center;`:""}">${txt||""}</div>`;
+  const seg=col=>`<div style="flex:1;height:2px;background:${col};margin-top:11px"></div>`;
+  const lab=(t,s)=>`<div style="font-size:12px;font-weight:500;margin-top:5px;color:${dead?cSTOP:"var(--text,#0f172a)"};${dead&&s?"text-decoration:line-through;":""}">${t}</div><div style="font-size:11px;color:var(--text2,#64748b)">${s}</div>`;
+  /* 各节点形态 */
+  const n1=stage>1||done?dot(cOK,cOK,"✓"):stage===1?(dead?dot("#fff",cSTOP,"✗",cSTOP):dot(cGO,cGO,"1","#fff")):dot("#fff",cLINE,"1",cSTOP);
+  const n2=stage>2||done?dot(cOK,cOK,"✓"):stage===2?(dead?dot("#fff",cSTOP,"✗",cSTOP):dot(cOK,cOK,"2","#fff")):dot("#fff",cLINE,"2",cSTOP);
+  const n3=done?dot(cOK,cOK,"✓"):stage===3?(dead?dot("#fff",cSTOP,"✗",cSTOP):dot(cAM,cAM,"3","#fff")):dot("#fff",cLINE,"3",cSTOP);
+  const s1=`申报 ${projDate(p.applyDate).slice(0,10)}`;
+  const s2=`立项 ${projDate(p.startDate).slice(0,10)} · 中期 ${projDate(p.midDate).slice(0,10)}`;
+  const s3=nn&&nn.overdue?`截止 ${projDate(p.endDate).slice(0,10)} · 已逾期`:done?`已结题`:`截止 ${projDate(p.endDate).slice(0,10)}`;
+  const segCol=(n)=>n<=stage-1||done?cOK:(n===3&&stage===3&&nn&&nn.overdue?cRED:(n===stage&&!dead?(n===3?cAM:(n===2?cOK:cGO)):cLINE));
+  const cardBd=od?"1px solid "+cRED:"0.5px solid "+cLINE;
+  return `<div style="background:var(--card,#fff);border:${cardBd};border-radius:var(--radius,12px);padding:12px 16px;${od?"background:var(--red-bg,#fef2f2);":""}">
+    <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+      <span style="font-weight:600;font-size:14px;${dead?"color:"+cSTOP+";text-decoration:line-through;":""}">${esc(p.name)}</span>
+      ${p.level?`<span class="tag t-gray">${esc(p.level)}</span>`:""}${stTag(p.status)}
+      ${od?`<span class="tag t-red">⚠ 结题已逾期 ${od} 天</span>`:""}${p.mine?`<span class="tag t-teal">⭐ 我的</span>`:""}
+      <span style="margin-left:auto;font-size:12px;color:var(--text2,#64748b)">主持人：${esc(p.leader||"—")}</span>
+      ${opts.edit?`<button class="btn sm" data-act="crudEdit" data-store="projects" data-id="${p.id}">编辑</button>`:""}
+    </div>
+    ${(p.projNo||p.certNo)?`<div class="muted" style="font-size:12px;margin-top:4px">立项编号：${esc(p.projNo||"—")}｜结题证书号：${esc(p.certNo||"—")}</div>`:""}
+    ${(opts.hist&&p.hist&&p.hist.length)?`<div class="muted" style="font-size:11px;margin-top:4px" title="${escA(p.hist.map(h=>new Date(h.t).toLocaleString("zh-CN")+" "+h.from+"→"+h.to).join("；"))}">🕒 最近变更：${esc(new Date(p.hist[0].t).toLocaleDateString("zh-CN")+" "+p.hist[0].from+"→"+p.hist[0].to)}${p.hist.length>1?` 等 ${p.hist.length} 次`:""}</div>`:""}
+    <div style="display:flex;align-items:flex-start;margin-top:12px">
+      <div style="flex:1;text-align:center">${n1}${lab("申请",s1)}</div>${seg(segCol(2))}
+      <div style="flex:1;text-align:center">${n2}${lab("研究",s2)}</div>${seg(segCol(3))}
+      <div style="flex:1;text-align:center">${n3}${lab("结题",s3)}</div>
+    </div></div>`;
+}
 
 /* ================= v159 AI 能力模块（隔离设计） =================
    原则：本模块自包含——AI 配置、模型调用、专家提示词、大纲解析、课件渲染
@@ -2308,11 +2371,27 @@ function renderHome(){
   const week7=agenda.filter(a=>{const d=daysFromToday(a.date);return d>=0&&d<=7;}).slice(0,10);
   const sched=homeTodaySched();
   if(sched.items.length)window._homeCdItems=sched.items; /* 供 30 秒定时刷新 */
-  const notes=State.data.notes.slice().sort((a,b)=>String(b.time||"").localeCompare(String(a.time||""))).slice(0,5);
-  const projAlert=State.data.projects.filter(p=>{
-    if(p.status==="已结题")return false;
-    const d=Math.min(...[p.midDate,p.endDate].filter(Boolean).map(daysFromToday).filter(x=>x!=null&&x>=0).map(x=>x),999);
-    return d<=30;}).map(p=>p);
+  /* v192 首页课题进度一览：按最近节点排序+相对天数+逾期红标；「课题节点提醒」并入，随手记卡移除（完整列表在个人域） */
+  const projList=projSortList(State.data.projects);
+  const projRows=projList.map(p=>{
+    const nn=projNextNode(p),dead=p.status==="未立项"||p.status==="终止",done=p.status==="已结题";
+    const od=nn&&nn.overdue?Math.abs(daysFromToday(nn.d)):0;
+    const stage=projStage(p.status);
+    const frac=done?100:dead?100:(stage===1?15:stage===2?(p.midDate?62:40):88);
+    const barCol=od?"var(--red,#dc2626)":done?"var(--green,#16a34a)":dead?"var(--line,#e2e8f0)":stage===3?"var(--orange,#d97706)":stage===2?"var(--green,#16a34a)":"var(--primary,#2563eb)";
+    let badge;
+    if(od)badge=`<span style="font-size:12px;color:var(--red,#dc2626);padding:1px 7px;border-radius:999px;background:var(--red-bg,#fef2f2);border:0.5px solid var(--red,#dc2626);white-space:nowrap">已逾期</span>`;
+    else if(dead)badge=`<span style="font-size:12px;color:var(--text2,#64748b);padding:1px 7px;border-radius:999px;background:var(--bg,#f8fafc);border:0.5px solid var(--line,#e2e8f0);white-space:nowrap">${esc(p.status)}</span>`;
+    else if(nn){const dl=daysFromToday(nn.d);const hot=dl<=30;
+      badge=`<span style="font-size:12px;color:${hot?"var(--orange,#d97706)":"var(--text2,#64748b)"};padding:1px 7px;border-radius:999px;background:${hot?"var(--orange-bg,#fef3c7)":"var(--bg,#f8fafc)"};border:0.5px solid ${hot?"var(--orange,#d97706)":"var(--line,#e2e8f0)"};white-space:nowrap">${nn.kind} ${dl} 天</span>`;}
+    else badge=`<span style="font-size:12px;color:var(--text2,#64748b);padding:1px 7px;border-radius:999px;background:var(--bg,#f8fafc);border:0.5px solid var(--line,#e2e8f0);white-space:nowrap">${esc(p.status||"—")}</span>`;
+    const right=od?`结题 ${fmtMD(nn.d)} · 超期 ${od} 天`:done?"已结题":nn?`${nn.kind} ${fmtMD(nn.d)}`:"—";
+    return `<div data-go="jks" data-sub="projects" style="display:flex;align-items:center;gap:10px;cursor:pointer;${od?`background:var(--red-bg,#fef2f2);border-radius:var(--radius,10px);padding:8px 12px;`:dead?"opacity:.55;":""}">
+      ${badge}<span style="font-size:13px;flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;${dead?"text-decoration:line-through;color:var(--text2,#64748b);":""}${od?"font-weight:600;":""}">${esc(p.name)}${p.mine?" ⭐":""}</span>
+      ${done||dead?"":`<div style="width:80px;height:6px;border-radius:3px;background:var(--line,#e2e8f0);position:relative;overflow:hidden;flex-shrink:0"><div style="position:absolute;left:0;top:0;bottom:0;width:${frac}%;background:${barCol}"></div></div>`}
+      <span style="font-size:12px;color:${od?"var(--red,#dc2626)":"var(--text2,#64748b)"};white-space:nowrap;width:118px;text-align:right">${right}</span></div>`;
+  }).join("");
+  const projSummary=`申报中 ${State.data.projects.filter(p=>p.status==="申报中").length} · 在研 ${State.data.projects.filter(p=>["已立项","中期检查"].includes(p.status)).length} · 待结题 ${State.data.projects.filter(p=>p.status==="待结题").length} · 已结题 ${State.data.projects.filter(p=>p.status==="已结题").length}`;
   const upcomingTasks=State.data.projTasks.filter(t=>!t.done&&t.due&&daysFromToday(t.due)>=0&&daysFromToday(t.due)<=7);
   /* v135 快捷入口已融合进 hero 蓝条（hero-quick），此处不再渲染独立卡排 */
   return `
@@ -2343,17 +2422,10 @@ function renderHome(){
       <div class="flex"><button class="btn primary" data-act="qcTodo">→ 存为待办</button><button class="btn" data-act="qcNote">→ 存入随手记</button></div>
     </div>
   </div>
-  <div class="grid2">
-    <div class="card"><h3>🔬 课题节点提醒 <span class="sub">30 天内</span></h3>
-      ${projAlert.length?projAlert.map(p=>{
-        const d1=p.midDate?daysFromToday(p.midDate):null,d2=p.endDate?daysFromToday(p.endDate):null;
-        return `<div class="ag-item"><span class="d">${esc(p.name)}</span><span class="tag t-orange">${esc(p.status||"")}</span>
-        ${d1!=null&&d1>=0?`<span class="tag t-blue">中期 ${fmtMD(p.midDate)}（${d1}天）</span>`:""}
-        ${d2!=null&&d2>=0?`<span class="tag t-red">结题 ${fmtMD(p.endDate)}（${d2}天）</span>`:""}</div>`;}).join(""):"<div class='empty'>近期没有课题节点</div>"}
+  <div class="card"><h3>🔬 课题进度一览 <span class="sub">${projSummary} · 越临近越靠前</span>
+      <span class="spacer"></span><button class="btn sm" data-go="jks" data-sub="projects">教科室台账 →</button></h3>
+      ${projRows||"<div class='empty'>还没有登记课题 —— 到教科室「课题台账」新增</div>"}
       ${upcomingTasks.length?upcomingTasks.map(t=>`<div class="ag-item"><span class="d">${fmtMD(t.due)}</span><span>📌 ${esc(t.title)}（${esc(t.proj||"")}）</span></div>`).join(""):""}
-    </div>
-    <div class="card"><h3>🕒 最近随手记</h3>
-      ${notes.length?notes.map(n=>`<div class="ag-item"><span class="d">${esc((n.time||"").slice(5,16))}</span><span style="white-space:normal">${esc(n.text)}${n.tags?` <span class="tag t-teal">${esc(n.tags)}</span>`:""}</span></div>`).join(""):`<div class="empty">还没有随手记</div>`}
     </div>
   </div>`;
 }
@@ -4026,13 +4098,45 @@ ACTIONS.docMove=async(id,el)=>{
   await putRec("docs",d);render();
 };
 ACTIONS.crudAdd0=(id,el)=>{const b=document.createElement("button");b.dataset.store=el.dataset.store;openCrudModal(b);};
+/* ===== v192 课题台账：三段时间轴卡片（逾期红标/未立项终止沉底/已结题折叠）+ 导出 Excel/打印 ===== */
+State._projDoneOpen=false;
 function projectsView(){
-  const rows=State.data.projects.slice().sort((a,b)=>String(a.endDate||"9999").localeCompare(String(b.endDate||"9999")));
-  const stats={};["申报中","已立项","中期检查","待结题","已结题"].forEach(s=>stats[s]=0);
-  rows.forEach(r=>stats[r.status||"已立项"]++);
+  const all=projSortList(State.data.projects);
+  const act=all.filter(p=>!PROJ_DONE_ST.includes(p.status));
+  const fin=all.filter(p=>p.status==="已结题");
+  const dead=all.filter(p=>p.status==="未立项"||p.status==="终止");
+  const stats={};["申报中","已立项","中期检查","待结题","已结题","未立项","终止"].forEach(s=>stats[s]=0);
+  State.data.projects.forEach(r=>stats[r.status||"已立项"]++);
   return `<div class="statcards">${Object.entries(stats).map(([k,v])=>`<div class="stat"><div class="v">${v}</div><div class="k">${k}</div></div>`).join("")}</div>
-  ${crudView("projects",Object.assign({},CRUDCFG.projects,{title:"全校课题台账",noSearch:false}))}`;
+  <div class="card"><h3>📈 课题阶段总览<span class="sub">按「下一个要面对的节点」排序 · 越临近越靠前</span>
+    <span class="spacer"></span><button class="btn sm" data-act="projPrint">🖨 打印</button><button class="btn sm" data-act="projExport">⬇ 导出 Excel</button><button class="btn primary" data-act="crudAdd0" data-store="projects">＋ 新增课题</button></h3>
+    ${all.length?`<div style="display:flex;flex-direction:column;gap:10px">${act.map(p=>projCardHtml(p,{edit:1,hist:1})).join("")}</div>`
+      :`<div class="empty">还没有课题 —— 点右上角「＋ 新增课题」开始登记</div>`}
+    ${fin.length?`<details${State._projDoneOpen?" open":""} style="margin-top:10px"><summary style="cursor:pointer;font-size:13px;color:var(--text2,#64748b);font-weight:500">✅ 已结题 ${fin.length} 条（点击展开/收起）</summary>
+      <div style="display:flex;flex-direction:column;gap:10px;margin-top:10px">${fin.map(p=>projCardHtml(p,{edit:1,hist:1})).join("")}</div></details>`:""}
+    ${dead.length?`<div style="display:flex;flex-direction:column;gap:10px;margin-top:10px">${dead.map(p=>projCardHtml(p,{edit:1,hist:1})).join("")}</div>`:""}
+    <div class="notice blue" style="margin-top:10px">💡 阶段由「状态」驱动：申报中→申请段 · 已立项/中期检查→研究段 · 待结题→结题段 · 已结题全绿。申报没批改「未立项」、中途撤项改「终止」，都会沉底灰显；下次明细表格在下方。</div></div>
+  ${crudView("projects",Object.assign({},CRUDCFG.projects,{title:"全校课题台账（明细）",noSearch:false}))}`;
 }
+ACTIONS.projExport=()=>{
+  const rows=projSortList(State.data.projects);
+  const th=["课题名称","主持人","参与人","级别","立项单位","申报时间","立项时间","立项编号","状态","中期检查","结题截止","结题证书号","我的课题","材料清单","备注"];
+  const td=p=>[p.name,p.leader,p.members,p.level,p.org,projDate(p.applyDate),projDate(p.startDate),p.projNo||"",p.status||"",projDate(p.midDate),projDate(p.endDate),p.certNo||"",p.mine?"是":"",p.materials||"",p.note||""].map(v=>String(v==null?"":v).replace(/</g,"&lt;"));
+  const html=`<table border="1"><tr>${th.map(h=>`<th style="background:#eef2ff">${h}</th>`).join("")}</tr>${rows.map(p=>`<tr>${td(p).map(v=>`<td>${v}</td>`).join("")}</tr>`).join("")}</table>`;
+  download(`课题台账_${todayStr()}.xls`,`<html><head><meta charset="utf-8"></head><body>${html}<\/body><\/html>`,"application/vnd.ms-excel");
+  toast("已导出 Excel（可直接打印上交）");
+};
+ACTIONS.projPrint=()=>{
+  const rows=projSortList(State.data.projects);
+  const th=["课题名称","主持人","级别","申报时间","立项时间","状态","中期检查","结题截止"];
+  const td=p=>[p.name,p.leader||"",p.level||"",projDate(p.applyDate),projDate(p.startDate),p.status||"",projDate(p.midDate),projDate(p.endDate)];
+  const w=window.open("","_blank");
+  w.document.write(`<html><head><meta charset="utf-8"><title>课题台账</title><style>body{font-family:"Microsoft YaHei",sans-serif;padding:24px}h2{margin:0 0 4px}table{border-collapse:collapse;width:100%;font-size:13px}th,td{border:1px solid #94a3b8;padding:6px 9px;text-align:left}th{background:#eef2ff}td:nth-child(n+3){white-space:nowrap}.sub{color:#64748b;font-size:12px;margin-bottom:14px}@media print{.noprint{display:none}}</style></head><body>
+  <h2>课题台账</h2><div class="sub">打印时间：${new Date().toLocaleString("zh-CN")} · 共 ${rows.length} 条</div>
+  <table><tr>${th.map(h=>`<th>${h}</th>`).join("")}</tr>${rows.map(p=>`<tr>${td(p).map(v=>`<td>${String(v==null?"":v).replace(/</g,"&lt;")}</td>`).join("")}</tr>`).join("")}</table>
+  <p class="noprint" style="margin-top:16px"><button onclick="print()" style="padding:8px 20px">🖨 打印</button></p><\/body><\/html>`);
+  w.document.close();
+};
 function myProjView(){
   const mine=State.data.projects.filter(p=>p.mine);
   const tasks=State.data.projTasks.slice().sort((a,b)=>(a.done-b.done)||String(a.due||"9999").localeCompare(String(b.due||"9999")));
@@ -4240,9 +4344,12 @@ function renderSet(){
   const tab=State.sub.set||"basic";
   /* v117 领导视图：访客模式只留「同步与备份」一个页签（连接状态/六文件版本） */
   const tabs=visitorView()?SET_TABS.filter(t=>t[0]==="sync")
-    :SET_TABS.filter(t=>!(typeof Sync!=="undefined"&&Sync.visitorRO&&Sync.visitorRO()&&t[0]==="upload"));
+    :SET_TABS.filter(t=>!(typeof Sync!=="undefined"&&Sync.visitorRO&&Sync.visitorRO()&&t[0]==="upload"))
+    /* v192：届别管理页签只在彩蛋解锁期间出现；「重新上锁」后页签整个消失，需重新连点版本号 7 次展开 */
+      .filter(t=>t[0]!=="grad"||(typeof Grad!=="undefined"&&Grad.eggDone&&Grad.eggDone()));
   const map={basic:setTabBasic,upload:(typeof setTabUpload==="function"?setTabUpload:setTabBasic),lines:setTabLines,sync:setTabSync,periods:setTabPeriods,secure:setTabSecure,aisvc:(typeof aiSettingsView==="function"?aiSettingsView:setTabBasic),grad:(typeof Grad!=="undefined"?()=>Grad.view():setTabBasic)};
   let sub=tab==="upload"&&tabs.every(t=>t[0]!=="upload")?"basic":tab;
+  if(sub==="grad"&&!(typeof Grad!=="undefined"&&Grad.eggDone&&Grad.eggDone()))sub="basic";
   if(visitorView()&&sub!=="sync")sub="sync";
   const body=(map[sub]||setTabBasic)();
   return `<div class="subtabs">${tabs.map(t=>`<div class="stab${sub===t[0]?" active":""}" data-sub="${t[0]}">${ico(t[2])}${t[1]}</div>`).join("")}</div>`+body;
@@ -4667,12 +4774,13 @@ const Grad={
     const w16=v=>[v&255,(v>>>8)&255],w32=v=>[v&255,(v>>>8)&255,(v>>>16)&255,(v>>>24)&255];
     for(const f of files){
       const nb=enc.encode(f.name),c=crc(f.u8),sz=f.u8.length;
-      const lh=new Uint8Array([...w32(0x04034b50),...w16(20),...w16(0),...w16(0),...w16(dt),...w16(dd),...w32(c),...w32(sz),...w32(sz),...w16(nb.length),...w16(0)]);
+      /* v192：文件名按 UTF-8 编码，必须打 0x0800 语言标记位，否则 Windows 按本地 GBK 解码中文名变乱码 */
+      const lh=new Uint8Array([...w32(0x04034b50),...w16(20),...w16(0x0800),...w16(0),...w16(dt),...w16(dd),...w32(c),...w32(sz),...w32(sz),...w16(nb.length),...w16(0)]);
       chunks.push(lh,nb,f.u8);central.push({nb,c,sz,off:offset});offset+=lh.length+nb.length+sz;
     }
     const cdStart=offset;let cdSize=0;
     for(const c of central){
-      const ch=new Uint8Array([...w32(0x02014b50),...w16(20),...w16(20),...w16(0),...w16(0),...w16(dt),...w16(dd),...w32(c.c),...w32(c.sz),...w32(c.sz),...w16(c.nb.length),...w16(0),...w16(0),...w16(0),...w16(0),...w32(0),...w32(c.off)]);
+      const ch=new Uint8Array([...w32(0x02014b50),...w16(20),...w16(20),...w16(0x0800),...w16(0),...w16(dt),...w16(dd),...w32(c.c),...w32(c.sz),...w32(c.sz),...w16(c.nb.length),...w16(0),...w16(0),...w16(0),...w16(0),...w32(0),...w32(c.off)]);
       chunks.push(ch,c.nb);cdSize+=ch.length+c.nb.length;
     }
     chunks.push(new Uint8Array([...w32(0x06054b50),...w16(0),...w16(0),...w16(central.length),...w16(central.length),...w32(cdSize),...w32(cdStart),...w16(0)]));
