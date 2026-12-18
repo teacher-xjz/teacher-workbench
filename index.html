@@ -372,7 +372,7 @@ canvas.chart{width:100%;display:block}
   body.home3 .hm-week{grid-area:week}
   body.home3 .hm-proj{grid-area:proj}
   body.home3 .hm-quick{grid-area:quick}
-  body.home3 .hm-note{grid-area:note}
+  body.home3 .hm-radar{grid-area:note}
   /* v198 扁平化（以「今天的课」为基准整体压一档）：时间轴压单行、绿条收窄、待办/近7天行距收紧；
      班级课表/个人课表两按钮并排不换行；三卡等高规则不动（stretch） */
   body.home3 .hm-btns{display:flex;gap:8px;flex:none;flex-wrap:nowrap}
@@ -420,7 +420,7 @@ break;case"<bookViews":;case"<bookViews>":;case"</bookViews>":break;case"<workbo
 window.ensurePptx=()=>new Promise((res,rej)=>{if(window.PptxGenJS)return res();const s=document.createElement("script");s.src="pptxgen.bundle.js";s.onload=()=>window.PptxGenJS?res():rej(new Error("组件异常"));s.onerror=()=>rej(new Error("未找到 pptxgen.bundle.js（PPT 组件需与页面同目录）"));document.head.appendChild(s);});</script>
 <script>
 "use strict";
-window.APP_VERSION="v198";
+window.APP_VERSION="v199";
 "use strict";
 /* ================= 工具 ================= */
 /* 版本号：由 build.py 注入 window.APP_VERSION，显示在顶栏标题下方 */
@@ -2399,9 +2399,21 @@ function renderHome(){
   const week7=agenda.filter(a=>{const d=daysFromToday(a.date);return d>=0&&d<=7;}).slice(0,10);
   const sched=homeTodaySched();
   if(sched.items.length)window._homeCdItems=sched.items; /* 供 30 秒定时刷新 */
-  /* v194 首页课题进度一览：按最近节点排序+相对天数+逾期红标；v195 按用户要求恢复「最近随手记」卡并简化课题行（去进度条） */
-  const notesAll=State.data.notes.slice().sort((a,b)=>String(b.time||"").localeCompare(String(a.time||"")));
-  const notes=notesAll.slice(0,5);const notesRest=notesAll.length-notes.length;
+  /* v194 首页课题进度一览：按最近节点排序+相对天数+逾期红标；v199 右下卡：最近随手记 → 申报雷达（时间越靠近今天越靠前） */
+  /* v199 首页雷达卡：连着云同步才拉情报（radarLoad 完成后自动回来刷新首页） */
+  const ghOk=typeof Sync!=="undefined"&&Sync.ghConn;
+  if(!State._radarNotices&&!State._radarLoading&&ghOk){State._radarLoading=true;ACTIONS.radarLoad(true);}
+  const radarItems=radarHomeItems();
+  const radarShow=radarItems.slice(0,5),radarRest=radarItems.length-5;
+  const radarUnread=radarItems.filter(x=>!radarSeen().includes(x.id)).length;
+  const radarRows=radarShow.map(x=>{
+    const dl=x.deadline?daysFromToday(x.deadline):null;
+    const hot=dl!=null&&dl>=0&&dl<=15,over=dl!=null&&dl<0;
+    return `<div class="ag-item"><span class="d">${esc((x.date||"").slice(5,10)||"—")}</span>
+      <span style="min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${x.reply?"✅ ":""}
+      <a href="${escA(x.url||"javascript:void(0)")}" target="_blank" rel="noopener" style="color:inherit;text-decoration:none">${esc(x.title||"（无标题）")}</a>
+      ${over?`<span class="tag t-red">已截止</span>`:hot?`<span class="tag t-orange">截止 ${dl} 天</span>`:""}</span></div>`;
+  });
   const projList=projSortList(State.data.projects);
   const projRows=projList.map(p=>{
     const nn=projNextNode(p),dead=p.status==="未立项"||p.status==="终止",done=p.status==="已结题";
@@ -2463,9 +2475,11 @@ function renderHome(){
       ${moreFoot(projRest,"jks","projects","全部课题")}
       ${!projRowsAll.length?"<div class='empty'>还没有登记课题 —— 到教科室「课题台账」新增</div>":""}
     </div>
-    <div class="card hm-note"><h3>🕒 最近随手记</h3>
-      ${notes.length?notes.map(n=>`<div class="ag-item"><span class="d">${esc((n.time||"").slice(5,16))}</span><span style="white-space:normal">${esc(n.text)}${n.tags?` <span class="tag t-teal">${esc(n.tags)}</span>`:""}</span></div>`).join(""):`<div class="empty">还没有随手记 —— 用上面「快速记录」随时记一条</div>`}
-      ${moreFoot(notesRest,"gr","notes","随手记")}
+    <div class="card hm-radar"><h3>📡 申报雷达 <span class="sub">${radarUnread?`<span class="tag t-blue">${radarUnread} 条未读</span>`:"课题申报 / 评奖 · 新情报自动提醒"}</span>
+      <span class="spacer"></span><button class="btn sm" data-act="radarLoad" data-force="1">🔄 刷新</button></h3>
+      ${State._radarNotices?(radarShow.length?radarRows.join(""):`<div class="empty">暂无情报，等下一轮扫描</div>`)
+        :`<div class="empty">${ghOk?"⏳ 正在获取情报…":"未连接云端同步，暂取不到情报 —— 到「设置 → 数据同步」连接后自动拉取"}</div>`}
+      ${moreFoot(radarRest,"jks","radar","雷达详情")}
     </div>
   </div>`;
 }
@@ -4253,6 +4267,11 @@ function radarView(){
     <div class="flex"><button class="btn primary" data-act="radarSave">💾 保存雷达设置</button>
       <span class="muted" style="font-size:12px;align-self:center">上次更新：${esc((st&&st.updatedAt||"—").slice(0,16).replace("T"," "))}</span></div></div>`;
 }
+/* v199 首页雷达卡口径：按时间倒序（越靠近今天越靠前），已回复的沉底 */
+function radarHomeItems(){
+  return ((State._radarNotices&&State._radarNotices.items)||[]).slice()
+    .sort((a,b)=>(a.reply?1:0)-(b.reply?1:0)||String(b.date||"").localeCompare(String(a.date||"")));
+}
 function radarItemHtml(x,asked,seen){
   const dl=x.deadline?daysFromToday(x.deadline):null;
   const hot=dl!=null&&dl>=0&&dl<=15,over=dl!=null&&dl<0;
@@ -4282,9 +4301,10 @@ ACTIONS.radarLoad=async(force)=>{
       State._radarNotices=f?JSON.parse(f.text):{items:[]};
       if(f)State._radarNoticesSha=f.sha;
     }
-  }catch(e){toast("情报获取失败："+((e&&e.message)||e));}
+  }catch(e){toast("情报获取失败："+((e&&e.message)||e));State._radarNotices=State._radarNotices||{items:[],_err:1};}
   State._radarLoading=false;
   if(State.route==="jks"&&State.sub.jks==="radar")render();
+  else if(State.route==="home")render(); /* v199 首页雷达卡：情报到位后回来刷新 */
 };
 ACTIONS.radarSave=async()=>{
   const cfg=radarCfg();
