@@ -425,7 +425,7 @@ break;case"<bookViews":;case"<bookViews>":;case"</bookViews>":break;case"<workbo
 window.ensurePptx=()=>new Promise((res,rej)=>{if(window.PptxGenJS)return res();const s=document.createElement("script");s.src="pptxgen.bundle.js";s.onload=()=>window.PptxGenJS?res():rej(new Error("组件异常"));s.onerror=()=>rej(new Error("未找到 pptxgen.bundle.js（PPT 组件需与页面同目录）"));document.head.appendChild(s);});</script>
 <script>
 "use strict";
-window.APP_VERSION="v201";
+window.APP_VERSION="v202";
 "use strict";
 /* ================= 工具 ================= */
 /* 版本号：由 build.py 注入 window.APP_VERSION，显示在顶栏标题下方 */
@@ -4235,13 +4235,14 @@ const RADAR_KWS_DEF=["课题申报","评选通知","展评活动","论文评选"
 /* v200 学段过滤：只要初中/高中。排除词命中即挡，但标题含豁免词（如"中小学"）放行防误伤 */
 const RADAR_EXPEL_DEF=["幼儿园","学前教育","小学","大学","高校","本科","专科","职业学院","职业技术学院","中职","中等职业","中专","师范院校附属小学","研究生"];
 const RADAR_EXEMPT_DEF=["中小学","中学生","中学","全县","全市","全省","全国","初中","高中"];
-/* v200 分组口径：申报类强显示，结果类弱显示折叠；培训政策类收进独立组 */
+/* v200 分组口径：申报类强显示，结果类弱显示折叠；v202 培训·政策类按用户拍板整体取消（雷达目的=盯活动好准备材料，培训类价值低） */
 const RADAR_CATS=[
   {k:"课题申报",kws:["课题","立项","结题","中期检查","成果奖","规划办","教育科研"]},
   {k:"竞赛·展评",kws:["竞赛","展评","大赛","优质课","课例","基本功","诵读","比赛","征文比赛","作文"]},
-  {k:"论文·评选",kws:["论文","案例","叙事","作业设计","命题","评选"]},
-  {k:"培训·政策",kws:["培训","国培","省培","研修","课标","课程标准","教材","职称","改革","教师发展"]}
+  {k:"论文·评选",kws:["论文","案例","叙事","作业设计","命题","评选"]}
 ];
+/* v202 培训·政策类排除词：命中即不收（培训/国培省培/职称/课标教材类一律挡） */
+const RADAR_TRAIN_KWS=["培训","国培","省培","研修","职称","课程标准","课标","教师发展","继续教育"];
 const RADAR_RES_KWS=["结果","公示","名单","公布","拟立","拟推荐","获奖","通报","评审结果","立项名单","获奖名单"];
 /* v201 新闻报道类排除：已结束的活动报道/媒体新闻收录无意义，直接不显示（正式通知是"关于举办XX的通知"，报道是"XX活动圆满落幕"） */
 const RADAR_NEWS_KWS=["圆满落幕","圆满闭幕","顺利举行","成功举办","圆满举行","圆满结束","落下帷幕","已举行","暨颁奖典礼","活动纪实","活动掠影","简讯","现场报道","圆满收官"];
@@ -4264,6 +4265,8 @@ function radarPass(x){
   const t=(x.title||"")+" "+(x.tag||"")+" "+(x.source||"");
   /* v201：新闻报道类直接不收（已结束的活动报道没有行动价值） */
   if(RADAR_NEWS_KWS.some(k=>t.includes(k)))return false;
+  /* v202：培训·政策类整体取消不收 */
+  if(RADAR_TRAIN_KWS.some(k=>t.includes(k)))return false;
   const em=cfg.exempt||[];
   for(const k of (cfg.expel||[])){
     let i=t.indexOf(k);
@@ -4304,15 +4307,18 @@ function radarView(){
   const seen=radarSeen();
   const all=((st&&st.items)||[]).filter(radarPass);
   const groups={};all.forEach(x=>{(groups[radarCat(x)]=groups[radarCat(x)]||[]).push(x);});
-  const mainCats=["课题申报","竞赛·展评","论文·评选","培训·政策"].map(k=>({k,items:(groups[k]||[]).slice().sort(radarSort)})).filter(g=>g.items.length);
+  const mainCats=["课题申报","竞赛·展评","论文·评选"].map(k=>({k,items:(groups[k]||[]).slice().sort(radarSort)})).filter(g=>g.items.length);
   const resItems=(groups["结果·公示"]||[]).slice().sort(radarSort);
   const othItems=(groups["其他"]||[]).slice().sort(radarSort);
+  /* v202 申报日历：已知规律（AI 逐年校准，存 notifications.json.calendar），只列事实不报警 */
+  const cal=((st&&st.calendar)||[]).filter(x=>x&&x.when&&x.what);
   const unread=all.filter(x=>!seen.includes(x.id)).length;
-  const gHtml=g=>`<div class="rgroup"><div class="rgroup-t">${g.k==="课题申报"?"📌":g.k==="竞赛·展评"?"🏆":g.k==="论文·评选"?"✍️":"📚"} ${esc(g.k)} <span class="muted" style="font-size:12px">${g.items.length} 条</span></div>
+  const gHtml=g=>`<div class="rgroup"><div class="rgroup-t">${g.k==="课题申报"?"📌":g.k==="竞赛·展评"?"🏆":"✍️"} ${esc(g.k)} <span class="muted" style="font-size:12px">${g.items.length} 条</span></div>
     ${g.items.map(x=>radarItemHtml(x,asked,seen)).join("")}</div>`;
-  return `<div class="card"><h3>📡 申报雷达<span class="sub">只要初中 / 高中 · 语文优先 · 重点盯申报类</span>
+  return `<div class="card"><h3>📡 申报雷达<span class="sub">盯住：什么机构 · 什么时候 · 办什么活动 —— 好提前准备资料</span>
     <span class="spacer"></span><button class="btn sm" data-act="radarLoad" data-force="1">🔄 刷新情报</button></h3>
-    <div class="notice blue"><b>怎么用？</b>①在下方「雷达设置」里填你关注的网站和关键词；②工作台会定期把配置交给 AI 助手自动检索（已按你的要求过滤学段：小学 / 大学 / 中职不收）；③新通知按类分组显示，<b>结果公示类默认折叠弱显示</b>，点「🤖 请 AI 跟进」可以让 AI 去查详情并回复在这里。</div>
+    ${cal.length?`<div class="notice" style="background:var(--blue-bg,#eff6ff);border:1px solid var(--primary,#2563eb)">📅 <b>申报日历</b>（已知规律 · AI 逐年校准）：<br>${cal.map(x=>`<span style="white-space:normal">▪ <b>${esc(x.when)}</b> ${esc(x.what)}（${esc(x.src||"")}）${x.note?` <span class="muted">${esc(x.note)}</span>`:""}</span>`).join("<br>")}</div>`:""}
+    <div class="notice blue"><b>怎么用？</b>AI 定期从你关注的官方站「通知公告」栏目抓<b>可以去申报/参加的正式通知</b>（报道类、培训类、已结束的一律不收）；每条情报都写清<b>谁办的、什么时候截止、要准备什么材料</b>；结果公示类默认折叠弱显示；点「🤖 请 AI 跟进」可以让 AI 去查详情。</div>
     <div id="radarNoticeBox">
       ${!st?`<div class="muted" style="padding:14px 0">⏳ 正在获取情报…</div>`
         :(mainCats.length||resItems.length||othItems.length)?
@@ -4358,6 +4364,9 @@ function radarItemHtml(x,asked,seen,res){
           ${x.deadline?` · <span class="tag ${over?"t-red":hot?"t-orange":"t-blue"}">${over?"已截止":(hot?"截止 "+x.deadline+"（"+dl+"天）":"截止 "+x.deadline)}</span>`:""}
           ${radarIsYw(x)?` <span class="tag t-teal">语文</span>`:""}
           ${x.tag?` <span class="tag t-gray">${esc(x.tag)}</span>`:""}</div>
+        ${x.aud?`<div class="muted" style="font-size:12px;margin-top:4px;white-space:normal">👤 <b>参加对象：</b>${esc(x.aud)}</div>`:""}
+        ${x.win?`<div class="muted" style="font-size:12px;margin-top:3px;white-space:normal">🗓 <b>申报窗口：</b>${esc(x.win)}</div>`:""}
+        ${x.prep?`<div style="font-size:12px;margin-top:3px;padding:6px 9px;background:var(--bg,#f8fafc);border-radius:8px;white-space:normal">📦 <b>要准备：</b>${esc(x.prep)}</div>`:""}
         ${x.note?`<div class="muted" style="font-size:12px;margin-top:4px;white-space:normal">${esc(x.note)}</div>`:""}
         ${x.reply?`<div style="font-size:12.5px;margin-top:6px;padding:8px 10px;background:var(--card,#fff);border-radius:8px;border:0.5px solid var(--line,#e2e8f0);white-space:normal">✅ <b>AI 回复：</b>${esc(x.reply)}</div>`:""}
       </div>
@@ -4400,7 +4409,7 @@ ACTIONS.radarSave=async()=>{
       const st=await Sync._statFile("radar/config.json").catch(()=>null);
       let rev=1;
       if(st&&st.sha){const f=await Sync._readFile("radar/config.json").catch(()=>null);if(f){try{rev=(JSON.parse(f.text).rev||0)+1;}catch(e){}}}
-      const p={app:"workbench-radar",rev,updatedAt:cfg.updatedAt,sites:cfg.sites,kws:cfg.kws,freq:cfg.freq,expel:cfg.expel,exempt:cfg.exempt,stage:"初中+高中",focus:"语文优先，结果类弱显示"};
+      const p={app:"workbench-radar",rev,updatedAt:cfg.updatedAt,sites:cfg.sites,kws:cfg.kws,freq:cfg.freq,expel:cfg.expel,exempt:cfg.exempt,stage:"初中+高中",focus:"盯活动好准备材料：谁办/何时截止/要准备什么；语文优先；结果类弱显示；培训政策类不收"};
       State._radarCfgSha=await Sync._writeFile("radar/config.json",p,st&&st.sha,"申报雷达配置");
       State._radarCfgRev=rev;
       toast("✅ 雷达设置已保存（配置已同步给 AI，下一轮扫描生效）",3200);
