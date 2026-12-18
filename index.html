@@ -425,7 +425,7 @@ break;case"<bookViews":;case"<bookViews>":;case"</bookViews>":break;case"<workbo
 window.ensurePptx=()=>new Promise((res,rej)=>{if(window.PptxGenJS)return res();const s=document.createElement("script");s.src="pptxgen.bundle.js";s.onload=()=>window.PptxGenJS?res():rej(new Error("组件异常"));s.onerror=()=>rej(new Error("未找到 pptxgen.bundle.js（PPT 组件需与页面同目录）"));document.head.appendChild(s);});</script>
 <script>
 "use strict";
-window.APP_VERSION="v200";
+window.APP_VERSION="v201";
 "use strict";
 /* ================= 工具 ================= */
 /* 版本号：由 build.py 注入 window.APP_VERSION，显示在顶栏标题下方 */
@@ -4243,6 +4243,8 @@ const RADAR_CATS=[
   {k:"培训·政策",kws:["培训","国培","省培","研修","课标","课程标准","教材","职称","改革","教师发展"]}
 ];
 const RADAR_RES_KWS=["结果","公示","名单","公布","拟立","拟推荐","获奖","通报","评审结果","立项名单","获奖名单"];
+/* v201 新闻报道类排除：已结束的活动报道/媒体新闻收录无意义，直接不显示（正式通知是"关于举办XX的通知"，报道是"XX活动圆满落幕"） */
+const RADAR_NEWS_KWS=["圆满落幕","圆满闭幕","顺利举行","成功举办","圆满举行","圆满结束","落下帷幕","已举行","暨颁奖典礼","活动纪实","活动掠影","简讯","现场报道","圆满收官"];
 /* 注意：settings() 返回合并副本，直接改副本不落库——雷达配置必须写在 State.meta.settings 原对象上 */
 function radarCfg(){
   let m=State.meta.settings;if(!m||typeof m!=="object"){m={};State.meta.settings=m;}
@@ -4260,6 +4262,8 @@ function radarCfg(){
 function radarPass(x){
   const cfg=radarCfg();
   const t=(x.title||"")+" "+(x.tag||"")+" "+(x.source||"");
+  /* v201：新闻报道类直接不收（已结束的活动报道没有行动价值） */
+  if(RADAR_NEWS_KWS.some(k=>t.includes(k)))return false;
   const em=cfg.exempt||[];
   for(const k of (cfg.expel||[])){
     let i=t.indexOf(k);
