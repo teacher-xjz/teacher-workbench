@@ -9641,28 +9641,61 @@ document.addEventListener("change",e=>{if(e.target.id==="trName"||e.target.id===
 function rosterCheckResult(exam){
   const snap=rosterAt(exam.date);
   const rows=exam.rows||[];
-  const names=new Set(rows.map(r=>String(r.name||"").trim()));
+  /* v204 证号锚定（用户实锤：7班李新程被同名 22班退学条目顶进"不在应考状态"）——
+     行↔快照匹配优先证号：行的 sid 对到名册学生 → 快照条目按「姓名+该生班级」定位；
+     无证号回退「姓名+班级」；再回退同名唯一。同名≠同人，绝不跨班冒名。 */
+  const norm=s=>String(s||"").trim().toLowerCase();
+  const stuById={};(State.data.students||[]).forEach(s=>{const k=norm(s.idcard);if(k&&!stuById[k])stuById[k]=s;});
+  const rowSid=r=>norm(r.sid||r.idcard);
+  const sameNameRows={};rows.forEach(r=>{const n=String(r.name||"").trim();(sameNameRows[n]=sameNameRows[n]||[]).push(r);});
+  const snapFor=r=>{
+    const k=rowSid(r),stu=k?stuById[k]:null;
+    if(stu){
+      const m=snap.filter(x=>x.name===stu.name&&(String(x.cls)===String(stu.cls)||String(x.clsNow||"")===String(stu.cls)));
+      if(m.length)return m[0];
+    }
+    const c=snap.filter(x=>x.name===String(r.name||"").trim()&&(String(x.cls)===String(r.cls)||String(x.clsNow||"")===String(r.cls)));
+    if(c.length)return c[0];
+    const u=snap.filter(x=>x.name===String(r.name||"").trim());
+    return u.length===1?u[0]:null;
+  };
+  const rowsFor=p=>{
+    const cand=sameNameRows[p.name]||[];
+    if(!cand.length)return[];
+    const stu=(State.data.students||[]).find(s=>s.name===p.name&&(String(s.cls)===String(p.cls)||String(s.clsNow||"")===String(p.clsNow||"")));
+    const k=norm(stu&&stu.idcard);
+    if(k){
+      const m=cand.filter(r=>rowSid(r)===k);
+      if(m.length)return m;
+    }
+    return cand.filter(r=>String(r.cls||"")===String(p.cls||"")||String(r.cls||"")===String(p.clsNow||""));
+  };
   /* v98：缺考行=无成绩或全 0（对齐统计口径"单科0分=缺考、总分0=全缺考"） */
   const scoreVals=r=>Object.values(r.s||{}).filter(v=>v!=null&&v!=="");
   const isAbsentRow=r=>!scoreVals(r).some(v=>Number(v)!==0);
   const absent=rows.filter(isAbsentRow);
-  /* 应缺考名单（v93 排除法）：非 BAD 状态（含转班后"现读X班"、借读生）都应出现在考试里 */
-  const missing=snap.filter(p=>!NOT_EXAM.includes(p.status)&&!names.has(p.name));
+  /* 应缺考名单（v93 排除法）：非 BAD 状态（含转班后"现读X班"、借读生）都应出现在考试里；
+     v204：口径与 buildRosterExport 完全对齐——只看名册在册（inRoster）+ 最终班级≠离校池
+     （22班异动池"在读"状态的条目不算应考，此前 82 人被错报"应考没考"）；
+     在场判定=能对到自己的行（证号/班级锚定），同名别人的行不算在场 */
+  const exitClsN=clsNumStrict((typeof settings==="function"&&(settings().exitCls||"22"))||"22");
+  const missing=snap.filter(p=>p.inRoster===true&&!NOT_EXAM.includes(p.status)
+    &&!(exitClsN!=null&&normClsNum(p.clsNow)===exitClsN)&&!rowsFor(p).length);
   /* 在成绩行里且有实际成绩，但状态异常（退学/休学/借读外校/已转校/已离校）——按回放快照判断。
      v98：全0缺考行不算（人没考，与"不在应考状态"一致，不算疑点） */
   const BAD=["已退学","休学","借读外校","已转校","已离校"];
   const extra=rows.filter(r=>{
     if(isAbsentRow(r))return false;
-    const sp=snap.find(x=>x.name===String(r.name||"").trim());
+    const sp=snapFor(r);
     return sp&&BAD.includes(sp.status);
   });
   /* 班级与快照不符（调班后未更新名单）；缺考行全0不参与统计，同样跳过 */
   const moved=rows.filter(r=>{
     if(isAbsentRow(r))return false;
-    const p=snap.find(x=>x.name===String(r.name||"").trim());
+    const p=snapFor(r);
     return p&&p.clsNow&&/^现读/.test(p.status)&&p.clsNow!==String(r.cls||"");
   });
-  return{snap,rows,absent,missing,extra,moved,n:extra.length+missing.length+moved.length};
+  return{snap,rows,absent,missing,extra,moved,snapFor,rowsFor,n:extra.length+missing.length+moved.length};
 }
 ACTIONS.examRosterCheck=id=>{
   const e=examById(id);if(!e)return;
@@ -9674,7 +9707,7 @@ ACTIONS.examRosterCheck=id=>{
     <div class="notice blue">对账依据=<b>异动时间线回放（${escA(e.date||"")}当天的应考状态）</b>。名单库共 ${snap.length} 人；本次考试名单 ${rows.length} 人，其中缺考（全0/无成绩）${absent.length} 人。核对后先修异动台账/补缺考行，再点「考后核对」复查。</div>
     <div class="card"><h4 style="margin:4px 0">⚠️ 有实际成绩、但按台账已不在应考状态（退学/休学/借读外校/已离校）——${extra.length} 人</h4><div>${lis(extra,r=>escA(r.name)+"（"+escA(r.cls)+"班）")}</div><div class="muted" style="margin-top:4px">全0缺考行不算此项（人没考，与不在应考状态一致）。</div></div>
     <div class="card"><h4 style="margin:4px 0">❓ 应考在读、但成绩行里没有——${missing.length} 人</h4><div>${lis(missing,p=>escA(p.name)+(p.cls?"（"+escA(p.cls)+"班）":""))}</div></div>
-    <div class="card"><h4 style="margin:4px 0">🔀 调班后成绩挂错班（班级统计会算错）——${moved.length} 人</h4><div>${lis(moved,r=>escA(r.name)+"：成绩行"+escA(r.cls)+"班，应读"+escA((snap.find(x=>x.name===r.name)||{}).clsNow||"")+"班")}</div></div>`,
+    <div class="card"><h4 style="margin:4px 0">🔀 调班后成绩挂错班（班级统计会算错）——${moved.length} 人</h4><div>${lis(moved,r=>escA(r.name)+"：成绩行"+escA(r.cls)+"班，应读"+escA((C.snapFor(r)||{}).clsNow||"")+"班")}</div></div>`,
     `<button class="btn primary" data-act="closeModal">知道了</button>`);
 };
 /* ===== 导出应考名单（v87）：面向「下一次考试」，按日期回放（rosterAt） =====
