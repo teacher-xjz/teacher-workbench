@@ -425,7 +425,7 @@ break;case"<bookViews":;case"<bookViews>":;case"</bookViews>":break;case"<workbo
 window.ensurePptx=()=>new Promise((res,rej)=>{if(window.PptxGenJS)return res();const s=document.createElement("script");s.src="pptxgen.bundle.js";s.onload=()=>window.PptxGenJS?res():rej(new Error("组件异常"));s.onerror=()=>rej(new Error("未找到 pptxgen.bundle.js（PPT 组件需与页面同目录）"));document.head.appendChild(s);});</script>
 <script>
 "use strict";
-window.APP_VERSION="v206";
+window.APP_VERSION="v207";
 "use strict";
 /* ================= 工具 ================= */
 /* 版本号：由 build.py 注入 window.APP_VERSION，显示在顶栏标题下方 */
@@ -6345,7 +6345,9 @@ function teachBuild(exam,subj,mode){
       pTitle:passNames(exam,rows,subj,"pass"),eTitle:passNames(exam,rows,subj,"exc"),
       sd:Math.sqrt(avg(vals.map(v=>(v-m)*(v-m)))),low20:avg(sorted.slice(0,lowN))};
   }).filter(Boolean).sort((a,b)=>b.avg-a.avg);
-  return{list,g,unmapped:classList(exam).filter(c=>!byCls[c])};
+  /* v207：任课已登记但本场该科一个有效分都没有的班级（考了没录 or 没考）——此前被静默跳过，用户以为漏统计 */
+  const zeroCls=classList(exam).filter(c=>byCls[c]&&!exam.rows.some(r=>String(r.cls)===String(c)&&validScore(exam,r,subj)!=null));
+  return{list,g,unmapped:classList(exam).filter(c=>!byCls[c]),zeroCls};
 }
 function jwTeachers(){
   const exam=ensureExam();
@@ -6353,7 +6355,7 @@ function jwTeachers(){
   const subjects=exam.subjects.length?exam.subjects:settings().subjects;
   const subj=State.subjSel3||subjects[0];
   const mode=State.teachMode||"cls";
-  const{list,g,unmapped}=teachBuild(exam,subj,mode);
+  const{list,g,unmapped,zeroCls}=teachBuild(exam,subj,mode);
   // 排序：默认均分降序；排名列始终固定按均分计算（不跟随排序）
   const sk3=State.sortKey3||"avg",sd3=State.sortDir3!=null?State.sortDir3:-1;
   const tRows=list.map(x=>Object.assign({},x,{d:g&&g.avg!=null?x.avg-g.avg:null}));
@@ -6367,7 +6369,7 @@ function jwTeachers(){
   return `<div class="card"><h3>👩‍🏫 教师维度对比 · ${esc(subj)}<span class="spacer"></span>
     ${examSelector()} <select id="teachModeSel" class="searchbox"><option value="cls"${mode==="cls"?" selected":""}>按教师·班级分开</option><option value="sum"${mode==="sum"?" selected":""}>按教师汇总</option></select> <select id="subjSel3" class="searchbox">${subjects.map(s=>`<option${s===subj?" selected":""}>${esc(s)}</option>`).join("")}</select>
     <button class="btn sm" data-go="jw" data-sub="tmap">✏️ 调整教师任课</button></h3>
-    <div class="notice blue">同一教师教多个班时，默认<b>每个班单独一行/一根柱子</b>，互不混合；如需看总体可用上方切换为“按教师汇总”。<br>教师请假、代课、任课变动时，点右上角「✏️ 调整教师任课」修改 班级↔教师 对照，修改后本页立即按新对照重新统计。${unmapped.length?`<b>未登记教师的班级（已排除）：${unmapped.map(esc).join("、")}</b>，请在对照表中补充。`:""}</div>
+    <div class="notice blue">同一教师教多个班时，默认<b>每个班单独一行/一根柱子</b>，互不混合；如需看总体可用上方切换为“按教师汇总”。<br>教师请假、代课、任课变动时，点右上角「✏️ 调整教师任课」修改 班级↔教师 对照，修改后本页立即按新对照重新统计。${unmapped.length?`<b>未登记教师的班级（已排除）：${unmapped.map(esc).join("、")}</b>，请在对照表中补充。`:""}${zeroCls.length?`<b style="color:#b45309">⚠ 有任课教师但本场考试无该科成绩的班级：${zeroCls.map(c=>esc(clsLabel(c))).join("、")}</b>——这些班未计入本表。若是参加了考试，请到「考试与成绩」补录该科成绩；若该班本次未考此科则属正常。`:""}</div>
     ${list.length?`
     <details open class="lnsec" style="margin-top:8px"><summary>📊 教师均分对比图（可收起）</summary><canvas class="chart" id="cTeach"></canvas></details>
     <div class="twrap tscr" style="margin-top:12px"><table class="tb"><thead><tr><th class="ctr">排名</th><th class="ctr sortable" data-sk="teacher">教师</th><th class="ctr sortable" data-sk="cls">班级</th><th class="ctr sortable" data-sk="n">人数</th><th class="ctr sortable" data-sk="avg">均分</th><th class="ctr sortable" data-sk="d">与年级差</th><th class="ctr sortable" data-sk="pass">本科率</th><th class="ctr sortable" data-sk="exc">特控率</th><th class="ctr sortable" data-sk="max">最高</th><th class="ctr sortable" data-sk="min">最低</th><th class="ctr sortable" data-sk="sd">标准差</th><th class="ctr sortable" data-sk="low20">后20%均分</th></tr></thead><tbody>
