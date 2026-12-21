@@ -425,7 +425,7 @@ break;case"<bookViews":;case"<bookViews>":;case"</bookViews>":break;case"<workbo
 window.ensurePptx=()=>new Promise((res,rej)=>{if(window.PptxGenJS)return res();const s=document.createElement("script");s.src="pptxgen.bundle.js";s.onload=()=>window.PptxGenJS?res():rej(new Error("组件异常"));s.onerror=()=>rej(new Error("未找到 pptxgen.bundle.js（PPT 组件需与页面同目录）"));document.head.appendChild(s);});</script>
 <script>
 "use strict";
-window.APP_VERSION="v204";
+window.APP_VERSION="v205";
 "use strict";
 /* ================= 工具 ================= */
 /* 版本号：由 build.py 注入 window.APP_VERSION，显示在顶栏标题下方 */
@@ -3266,19 +3266,37 @@ function clsScoreView(){
   </div>
   </details>`;
   })()}
-  ${(() => { /* v177：临界生名单常显区块——原名单只在卡片悬浮提示里（手机看不到/桌面不直观），现与"优秀线与前N名"同款常显 */
-    const critTable=(arr,kind,band)=>{
-      const rowsT=arr.map(r=>{const d=rowDir(r);const ln=totalLine(exam,d,kind);return{r,ln,df:r.total-ln};}).sort((a,b)=>b.r.total-a.r.total);
-      const kindTxt=kind==="pass"?"本科":"特控";
-      return `<div><h3 style="font-size:14px;margin-bottom:8px">${kindTxt}临界<span class="sub">${arr.length} 人 · 浮动${esc(band)} · 按学生各自方向线</span></h3>
-      ${arr.length?`<div class="twrap" style="max-height:260px;overflow-y:auto"><table class="tb"><thead><tr><th>姓名</th><th class="ctr">方向</th><th class="ctr">总分</th><th class="ctr">${kindTxt}线</th><th class="ctr">距线</th></tr></thead><tbody>
-        ${rowsT.map(x=>`<tr><td><b>${esc(x.r.name)}</b></td><td class="ctr">${esc(rowDir(x.r)||"—")}</td><td class="ctr"><b>${fmtN(x.r.total,1)}</b></td><td class="ctr">${fmtN(x.ln,0)}</td><td class="ctr" style="color:${x.df>=0?"#10b981":"#f97316"}">${x.df>=0?"线+"+fmtN(x.df,0):"线-"+fmtN(-x.df,0)}</td></tr>`).join("")}
-        </tbody></table></div><div class="muted" style="margin-top:4px">临界口径：总分距${kindTxt}线 ${esc(band)} 分内（区间可在「设置 → 成绩统计口径」改；悬浮卡片仍可快速看前几人）</div>`
-      :`<div class="empty">本班暂无${kindTxt}临界生</div>`}</div>`;
+  ${(() => { /* v205：临界生看板——科目 tab（总分/各科，用户拍板"班级每学科临界生"）+ 三档分档；
+      分数线全部取实际划线（totalLine/subjLine），未划线科目明确提示补线、绝不估算 */
+    const critSubjSel=(State.bzrCritSubj&&["总分",...exam.subjects].includes(State.bzrCritSubj))?State.bzrCritSubj:"总分";
+    const isS=critSubjSel!=="总分";
+    const bandTxtOf=kind=>{const r=critRangeOf(exam,kind,isS);const off=v=>v>0?"+"+v:String(v);return r.lo===-r.hi?"±"+r.hi:off(r.lo)+"~"+off(r.hi);};
+    const rowsOf=kind=>{
+      if(!isS)return (kind==="pass"?critRows:critT).map(r=>{const d=rowDir(r);const ln=totalLine(exam,d,kind);return{r,v:r.total,ln,d:r.total-ln};});
+      const rng=critRangeOf(exam,kind,true);
+      return rows.map(r=>{
+        const d=rowDir(r);const ln=subjLine(exam,critSubjSel,d,kind);if(ln==null)return null;
+        const v=validScore(exam,r,critSubjSel);if(v==null)return null;
+        const gap=v-ln;if(gap<rng.lo||gap>rng.hi)return null;
+        return{r,v,ln,d:gap};}).filter(Boolean);
     };
-    if(!critRows.length&&!critT.length)return "";
-    return `<details open class="lnsec" style="margin-top:10px"><summary>🎯 临界生名单 · ${esc(clsLabel(viewCls))} · 本科临界 ${critRows.length} 人 / 特控临界 ${critT.length} 人（可收起）</summary>
-    <div class="grid2">${critTable(critRows,"pass",critBenBand)}${critTable(critT,"exc",critExcBand)}</div></details>`;
+    const passRows=rowsOf("pass"),excRows=rowsOf("exc");
+    const dirs=isDirSubj(critSubjSel)?["物理","历史"]:[null];
+    const lineAny=isS?dirs.some(d=>subjLine(exam,critSubjSel,d,"pass")!=null||subjLine(exam,critSubjSel,d,"exc")!=null):true;
+    const tabBtn=`<div style="display:flex;gap:5px;flex-wrap:wrap;margin:2px 0 8px">${["总分",...exam.subjects].map(s=>`<button type="button" class="btn sm${s===critSubjSel?" primary":""}" data-act="bzrCritSubj" data-id="${escA(s)}">${esc(s)}</button>`).join("")}</div>`;
+    const critTable=(arr,kind,band)=>{
+      const kindTxt=kind==="pass"?"本科":"特控";
+      const sorted=arr.slice().sort((a,b)=>Math.abs(a.d)-Math.abs(b.d)||b.d-a.d); /* 距线从近到远 */
+      return `<div><h3 style="font-size:14px;margin-bottom:8px">${kindTxt}临界 · ${esc(critSubjSel)}<span class="sub">${arr.length} 人 · 浮动${esc(band)}</span></h3>
+      ${arr.length?`<div class="twrap" style="max-height:260px;overflow-y:auto"><table class="tb"><thead><tr><th>姓名</th>${isS?"":`<th class="ctr">方向</th>`}<th class="ctr">分数</th><th class="ctr">线</th><th class="ctr">距线</th></tr></thead><tbody>
+        ${sorted.map(x=>`<tr><td><b>${esc(x.r.name)}</b></td>${isS?"":`<td class="ctr">${esc(rowDir(x.r)||"—")}</td>`}<td class="ctr">${fmtN(x.v,1)}</td><td class="ctr">${fmtN(x.ln,1)}</td><td class="ctr" style="color:${x.d>=0?"#10b981":"#f97316"};font-weight:700">${x.d>=0?"+"+fmtN(x.d,1):fmtN(x.d,1)}</td></tr>`).join("")}
+        </tbody></table></div><div class="muted" style="margin-top:4px">按距线从近到远排 · 临界口径：${esc(critSubjSel)}距${kindTxt}线 ${esc(band)} 分内（区间可在「设置 → 成绩统计口径」改${isS?"，单科浮动留空则沿用总分":""}）</div>`
+      :lineAny?`<div class="empty">本班暂无${kindTxt}临界生（${esc(critSubjSel)}）</div>`
+      :`<div class="empty">${esc(critSubjSel)}未划线——请在「📐 划线覆盖」或「设置 → 成绩统计口径」补线后再看（系统不会估线）</div>`}</div>`;
+    };
+    return `<details open class="lnsec" style="margin-top:10px"><summary>🎯 临界生看板 · ${esc(clsLabel(viewCls))} · ${esc(critSubjSel)} · 本科 ${passRows.length} 人 / 特控 ${excRows.length} 人（可收起）</summary>
+    ${tabBtn}
+    <div class="grid2">${critTable(passRows,"pass",bandTxtOf("pass"))}${critTable(excRows,"exc",bandTxtOf("exc"))}</div></details>`;
   })()}
   ${cmpCls.length?bzrCompareSection(exam,ce,viewCls,cmpCls,myCls):""}
   <details open class="lnsec" style="margin-top:10px"><summary>📊 各科对比：班级均分 vs 年级均分（可收起）</summary>
@@ -3471,6 +3489,8 @@ clsScoreView.after=()=>{
     }),{h:260});
   }
 };
+/* v205：班级临界生看板科目 tab 切换 */
+ACTIONS.bzrCritSubj=id=>{State.bzrCritSubj=String(id);renderKeep();};
 
 /* ================= v104 学生档案查询 + 家校沟通（独立云通道） =================
    学生档案：输姓名（模糊+同名消歧）→ 紧凑单卡：基本信息/家长联系(打码)/历次成绩(含方向名次)/沟通时间轴
@@ -6561,45 +6581,79 @@ function jwWatch(){
     if(allDec.length>50)declinesTrunc=allDec.length;
   }
   const scopeTxt=clsScope==="__all"?"全年级":esc(clsScope)+"班";
-  // 临界生：本科/特控两类切换 + 科目×方向矩阵总览（v60：行=科目，列=物理/历史方向，点人数胶囊展开名单）
+  /* v205 临界生「科目优先卡片」（替代 v60 科目×方向矩阵）：本科/特控切换；
+     分数线全部取本场划线覆盖/全局划线（totalLine/subjLine），未划线科目不显示不估算 */
   const critKind=State.watchCrit||"pass";
   const critLabel=critKind==="pass"?"本科":"特控";
   const critBand=critRangeTxt(exam,critKind);
-  const groups=critGroups(exam,critKind).map(g=>{g.list=g.list.filter(x=>inScope(x.r));return g;}).filter(g=>g.list.length);
-  const bySubj={};
-  groups.forEach(g=>{
+  /* 三档：0=稳住(线上) 1=重点推(线下≤5) 2=再冲(线下>5) */
+  const critTier=(d,rng)=>d>0?0:(d>=Math.max(rng.lo,-5)?1:2);
+  const TIER=[
+    {t:"🟢 稳住 · 线上（防掉）",c:"#16a34a",bg:"#f0fdf4",bd:"#16a34a"},
+    {t:"🔴 重点推 · 距线 ≤5 分（推一把就上线）",c:"#b91c1c",bg:"#fef2f2",bd:"#ef4444"},
+    {t:"🟡 再冲 · 距线 >5 分",c:"#a16207",bg:"#fffbeb",bd:"#f59e0b"}];
+  const dSig=v=>Math.abs(v-Math.round(v))<1e-9?String(Math.round(v)):String(Math.round(v*10)/10);
+  /* 按科目聚合（scope 过滤）：subj→[{dir,line,rng,list}]，list 按距线从近到远 */
+  const critSubjMap={};
+  critGroups(exam,critKind).forEach(g=>{
     const m=/^(.*) · (物理|历史)方向$/.exec(g.name);
     const subj=m?m[1]:g.name,dir=m?m[2]:null;
-    if(!bySubj[subj])bySubj[subj]={ph:null,hi:null,both:null};
-    if(dir==="物理")bySubj[subj].ph=g;else if(dir==="历史")bySubj[subj].hi=g;else bySubj[subj].both=g;
+    const list=g.list.filter(x=>inScope(x.r)).map(x=>({r:x.r,v:x.v,d:x.delta}))
+      .sort((a,b)=>Math.abs(a.d)-Math.abs(b.d)||b.d-a.d);
+    if(!list.length)return;
+    (critSubjMap[subj]=critSubjMap[subj]||[]).push({dir,line:g.line,rng:g.rng,list});
   });
-  const critOrder=exam.subjects.filter(s=>bySubj[s]);
-  if(bySubj["总分"])critOrder.unshift("总分");
-  const chipOf=g=>g.list.map(x=>{
-    const d=x.delta;
-    return `<span class="crit-chip">${esc(clsLabel(x.r.cls))} <b>${esc(x.r.name)}</b> ${fmtN(x.v,1)} <span class="tag ${d>=0?"t-green":"t-orange"}">${d>=0?"线上 +":"线下 -"}${fmtN(Math.abs(d),0)}</span></span>`;
-  }).join("");
-  const expRow=(key,g,open)=>`<tr class="crit-exprow" id="critExp_${key}" style="${open?"":"display:none"}"><td colspan="3">${g.list.length?chipOf(g):'<span class="muted">无临界生</span>'}</td></tr>`;
-  const pillOf=(g,key,open,subj,dk)=>`<button type="button" class="crit-pill${g.list.length?"":" zero"}${open?" open":""}" data-act="toggleCrit" data-key="${key}" title="${escA(subj+"（"+(dk==="ph"?"物理":"历史")+"方向 · 线"+g.line+" · 浮动"+critBand+"）")}">${g.list.length} 人 · 线${g.line}</button>`;
-  let critBody="";
-  critOrder.forEach((subj,ri)=>{
-    const e=bySubj[subj];
-    const open=ri===0; /* 总分行默认展开 */
-    let cells="",exps="";
-    if(e.both){ /* 该科不分方向（如物理/化学）：一个胶囊横跨两列 */
-      const key=ri+"_bo";
-      cells=`<td class="ctr" colspan="2">${pillOf(e.both,key,open,subj,"bo")}</td>`;
-      exps=expRow(key,e.both,open);
-    }else{
-      [["ph",e.ph,"物理"],["hi",e.hi,"历史"]].forEach(([dk,g,dn])=>{
-        const key=ri+"_"+dk;
-        if(g){cells+=`<td class="ctr">${pillOf(g,key,open,subj,dk)}</td>`;exps+=expRow(key,g,open);}
-        else cells+=`<td class="ctr muted">—</td>`;
-      });
-    }
-    critBody+=`<tr${subj==="总分"?' style="font-weight:600"':""}><td class="ctr">${esc(subj)}</td>${cells}</tr>`+exps;
-  });
-  const critTotal=groups.reduce((a,g)=>a+g.list.length,0);
+  const subjN=s=>critSubjMap[s].reduce((a,g)=>a+g.list.length,0);
+  const critSubjs=Object.keys(critSubjMap).sort((a,b)=>(a==="总分"?-1e9:b==="总分"?1e9:0)||subjN(b)-subjN(a));
+  const critTotal=critSubjs.reduce((a,s)=>a+subjN(s),0);
+  /* 总分卡短板科：距该生方向单科线差距最大的科目（实算，未划线/无成绩科目不参与） */
+  const weakCache=new Map();
+  const weakOf=r=>{
+    const k=(r.sid||r.name)+"|"+r.cls;
+    if(weakCache.has(k))return weakCache.get(k);
+    const d=rowDir(r);let worst=null;
+    exam.subjects.forEach(s=>{
+      const ln=subjLine(exam,s,d,critKind);if(ln==null)return;
+      const v=validScore(exam,r,s);if(v==null)return;
+      const gap=v-ln;if(!worst||gap<worst.gap)worst={s,gap};
+    });
+    weakCache.set(k,worst);return worst;
+  };
+  const byClsCaps=list=>{
+    const m={};list.forEach(x=>{const k=String(x.r.cls);m[k]=(m[k]||0)+1;});
+    return Object.keys(m).map(k=>({cls:k,n:m[k]})).sort((a,b)=>b.n-a.n);};
+  const critRowHtml=(x,ln,weak)=>{
+    const wm=weak?weakOf(x.r):null;
+    return `<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:4px 0;border-bottom:1px dashed rgba(148,163,184,.3)">
+      <b>${esc(x.r.name)}</b><span style="font-size:11px;color:var(--text2,#64748b)">${esc(clsLabel(x.r.cls))}${rowDir(x.r)?" · "+esc(rowDir(x.r)):""}</span>
+      <span style="font-size:12px;color:var(--text2,#64748b)">${fmtN(x.v,1)} / 线${ln}</span>
+      <b style="font-size:15px;color:${x.d>=0?"#16a34a":"#dc2626"}">${x.d>=0?"+"+dSig(x.d):dSig(x.d)}</b>
+      <span style="flex:1"></span>
+      ${wm?`<span style="font-size:11.5px;background:#fff;border:1px solid var(--line,#e2e8f0);border-radius:6px;padding:1px 8px">短板 <b style="color:${wm.gap<0?"#dc2626":"#16a34a"}">${esc(wm.s)} ${dSig(wm.gap)}</b></span>`:""}
+    </div>`;};
+  const critGroupHtml=(g,weak)=>{
+    const caps=byClsCaps(g.list).map(c=>`<button type="button" class="crit-chip" data-act="watchClsGo" data-id="${escA(c.cls)}" style="background:${c.n>=5?"#fee2e2":"#ffedd5"};color:${c.n>=5?"#b91c1c":"#c2410c"};cursor:pointer" title="点这里过滤到该班">${esc(clsLabel(c.cls))} ${c.n}</button>`).join("");
+    const tiers=[1,2,0].map(t=>{
+      const arr=g.list.filter(x=>critTier(x.d,g.rng)===t);if(!arr.length)return "";
+      return `<div style="border-left:3px solid ${TIER[t].bd};background:${TIER[t].bg};border-radius:0 8px 8px 0;padding:6px 10px;margin-top:6px">
+        <b style="font-size:12px;color:${TIER[t].c}">${TIER[t].t}（${arr.length} 人）</b>
+        ${arr.slice(0,12).map(x=>critRowHtml(x,g.line,weak)).join("")}
+        ${arr.length>12?`<div style="font-size:11px;color:var(--text2,#64748b);margin-top:4px">还有 ${arr.length-12} 人（📋 复制 / ⬇ 名单导出可取全部）</div>`:""}
+      </div>`;}).join("");
+    return `<div style="margin-top:8px"><span style="font-size:11.5px;font-weight:600;color:var(--text2,#64748b)">${g.dir?esc(g.dir)+"方向 · ":""}线 ${g.line} · ${g.list.length} 人</span>
+      <div style="display:flex;flex-wrap:wrap;gap:5px;margin-top:4px">${caps}</div>${tiers}</div>`;};
+  const critSubjCard=(subj,open)=>{
+    const gs=critSubjMap[subj];const tot=subjN(subj);const hot=tot>100;
+    const dirChip=g=>`<span style="font-size:11px;background:${g.dir==="物理"?"#e0f2fe":g.dir==="历史"?"#fce7f3":"#f1f5f9"};color:${g.dir==="物理"?"#0369a1":g.dir==="历史"?"#be185d":"var(--text2,#64748b)"};border-radius:5px;padding:1px 7px">${g.dir?esc(g.dir)+" ":""}线${g.line} · ${g.list.length}人</span>`;
+    return `<details class="lnsec"${open?" open":""} style="background:var(--card,#fff);border:1px solid var(--line,#e2e8f0);border-radius:10px;padding:0;margin-bottom:8px">
+      <summary style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:10px 12px;cursor:pointer">
+        <b style="font-size:14px">${esc(subj)}</b><b style="font-size:20px;color:${hot?"#dc2626":"#ea580c"}">${tot}</b><span style="font-size:11.5px;color:var(--text2,#64748b);margin-left:-6px">人</span>
+        ${hot?'<span style="font-size:11.5px;color:#b45309">⚠ 人数偏多，建议在「设置 → 成绩统计口径」收紧单科浮动或调线</span>':""}
+        ${gs.map(dirChip).join("")}
+        <span style="flex:1"></span><span style="font-size:11.5px;color:var(--text2,#64748b)">点开 ▼</span>
+      </summary>
+      <div style="padding:0 12px 10px">${gs.map(g=>critGroupHtml(g,subj==="总分")).join("")}</div>
+    </details>`;};
   return `<div class="card"><h3>🎯 重点关注名单 · ${esc(exam.name)}<span class="spacer"></span><select id="watchClsSel" class="searchbox" style="min-width:130px"><option value="__all"${clsScope==="__all"?" selected":""}>全年级</option>${clsList.map(c=>`<option value="${escA(c)}"${String(c)===clsScope?" selected":""}>${esc(clsLabel(c))}</option>`).join("")}</select> ${examSelector()}</h3>
     <div class="notice blue">全局默认分数线与临界浮动在「设置 → 成绩统计口径」分方向设置 · 本场考试的自定义覆盖点上方「📐 划线覆盖」 · 本科临界 ${critRangeTxt(exam,"pass")} · 特控临界 ${critRangeTxt(exam,"exc")} · 填 <b>+10,-10</b>=线上10~线下10；<b>-10,0</b>=线下10分内；单个数=上下对称</div>
     <div class="grid2">
@@ -6618,17 +6672,17 @@ function jwWatch(){
         </tbody></table></div>${declinesTrunc?`<div class="muted" style="margin-top:6px">共 ${declinesTrunc} 人退步，列表仅显示幅度最大的前 50 人（复制按钮可复制全部）</div>`:""}`:`<div class="empty">没有学生退步 🎉</div>`}
       </div>
     </div></div>
-  <div class="card"><h3>🎯 临界生名单 · ${scopeTxt}<span class="sub">${critLabel}临界浮动 ${critBand} · 共 ${critTotal} 人 · 点人数看名单</span><span class="spacer"></span>
+  <div class="card"><h3>🎯 临界生名单 · ${scopeTxt}<span class="sub">${critLabel}临界浮动 ${critBand} · 共 ${critTotal} 人 · 点科目卡看名单，点班级胶囊过滤到该班</span><span class="spacer"></span>
     <button class="btn sm${critKind==="pass"?" primary":""}" data-act="watchCritKind" data-id="pass">本科临界</button>
-    <button class="btn sm${critKind==="exc"?" primary":""}" data-act="watchCritKind" data-id="exc">特控临界</button>
+    <button class="btn sm${critKind==="exc"?" primary":""}" data-act="watchCritKind" data-id="exc">重本(特控)临界</button>
     <button class="btn sm" data-act="copyCrit" data-kind="${critKind}" data-id="${exam.id}">📋 复制</button>
     <button class="btn sm" data-act="linesExportModal">⬇ 名单导出</button></h3>
-    ${critOrder.length?`<div class="twrap" id="critWrap"><table class="tb"><thead><tr><th class="ctr" style="width:110px">科目</th><th class="ctr">物理方向</th><th class="ctr">历史方向</th></tr></thead><tbody>
-    ${critBody}
-    </tbody></table></div>`:`<div class="empty">无${critLabel}临界生</div>`}
+    <div class="notice blue">分数线全部取本场考试的 📐 划线覆盖（未覆盖用「设置 → 成绩统计口径」全局线）· 总分线：物理 ${totalLine(exam,"物理",critKind)!=null?totalLine(exam,"物理",critKind):"未划"} / 历史 ${totalLine(exam,"历史",critKind)!=null?totalLine(exam,"历史",critKind):"未划"} · 未划线的科目不参与统计、短板科只认实划的单科线</div>
+    ${critSubjs.length?critSubjs.map((s,i)=>critSubjCard(s,i===0)).join(""):`<div class="empty">无${critLabel}临界生</div>`}
   </div>`;
 }
 ACTIONS.watchCritKind=(id)=>{State.watchCrit=id;renderKeep();};
+ACTIONS.watchClsGo=(id)=>{State.watchCls=String(id);renderKeep();}; /* v205：点班级胶囊过滤到该班 */
 ACTIONS.toggleCrit=(id,el)=>{
   const t=document.getElementById("critExp_"+el.dataset.key);
   if(!t)return;
