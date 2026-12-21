@@ -425,7 +425,7 @@ break;case"<bookViews":;case"<bookViews>":;case"</bookViews>":break;case"<workbo
 window.ensurePptx=()=>new Promise((res,rej)=>{if(window.PptxGenJS)return res();const s=document.createElement("script");s.src="pptxgen.bundle.js";s.onload=()=>window.PptxGenJS?res():rej(new Error("组件异常"));s.onerror=()=>rej(new Error("未找到 pptxgen.bundle.js（PPT 组件需与页面同目录）"));document.head.appendChild(s);});</script>
 <script>
 "use strict";
-window.APP_VERSION="v205";
+window.APP_VERSION="v206";
 "use strict";
 /* ================= 工具 ================= */
 /* 版本号：由 build.py 注入 window.APP_VERSION，显示在顶栏标题下方 */
@@ -6549,7 +6549,9 @@ function critGroups(exam,kind){ // kind:"pass"(本科)|"exc"(特控)
       if(!scored.length)return;
       const line=subjLine(exam,subj,d,kind);
       if(line==null)return;
-      const list=scored.filter(x=>x.v-line>=rng.lo&&x.v-line<=rng.hi).sort((a,b)=>b.v-a.v);
+      /* v206：单科分支也必须把 delta 塞进列表对象——此前 filter 后丢 delta，
+         下游 d=x.delta 全是 undefined → 页面渲染 NaN、复制/导出距线 NaN */
+      const list=scored.map(x=>({r:x.r,v:x.v,delta:x.v-line})).filter(x=>x.delta>=rng.lo&&x.delta<=rng.hi).sort((a,b)=>b.v-a.v);
       if(list.length)groups.push({name:subj+(d?` · ${d}方向`:""),line,rng,list,subjScore:true});
     });
   });
