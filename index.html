@@ -425,7 +425,7 @@ break;case"<bookViews":;case"<bookViews>":;case"</bookViews>":break;case"<workbo
 window.ensurePptx=()=>new Promise((res,rej)=>{if(window.PptxGenJS)return res();const s=document.createElement("script");s.src="pptxgen.bundle.js";s.onload=()=>window.PptxGenJS?res():rej(new Error("组件异常"));s.onerror=()=>rej(new Error("未找到 pptxgen.bundle.js（PPT 组件需与页面同目录）"));document.head.appendChild(s);});</script>
 <script>
 "use strict";
-window.APP_VERSION="v209";
+window.APP_VERSION="v210";
 "use strict";
 /* ================= 工具 ================= */
 /* 版本号：由 build.py 注入 window.APP_VERSION，显示在顶栏标题下方 */
@@ -4787,7 +4787,7 @@ function setTabUpload(){
     ${card("📊","考试成绩","支持 .xlsx / .xls / .csv：自动定位表头、识别选科列与排名列。导入后自动进「年级→考试与成绩」。",`<button class="btn primary" data-act="importStart">＋ 导入考试成绩</button>`)}
     ${card("🏫","课表（班级+个人+周末补课）","导入学校 Excel 课表：写入班级课表，并按「我的姓名」自动提取个人课表（驱动首页绿条与今日课程）。<b>周末补课</b>：读「补课表」sheet 的 4 套隔周轮次，补课日首页自动切周末课表。",`<button class="btn primary" data-act="schedImport">📥 导入 Excel 课表</button><button class="btn" data-act="wkendImport">📥 导入周末补课表</button>`)}
     ${card("👩‍🏫","教师任课对照","从学校任课表 Excel 复制后粘贴导入：按「班级+科目」原位更新，不产生重复；驱动教师维度对比。也可直接上传《教师任课安排表》原模板矩阵。",`<button class="btn primary" data-act="teachersPaste">📋 批量粘贴导入</button><button class="btn" data-go="jw" data-sub="workload">📥 上传任课安排表 →</button>`)}
-    ${typeof workloadView!=="undefined"?card("📊","教师课时统计（按模板上传）","直接上传学校《教师课时统计表》《教师任课安排表》《缺、代课统计表》原模板：教师信息+课时、班级任课、双侧缺代课备注一次打通，导出保留全部公式与格式。",`<button class="btn primary" data-go="jw" data-sub="workload">📥 去上传 / 查看课时统计 →</button>`):""}
+    ${typeof workloadView!=="undefined"?card("📊","教师课时统计（按模板上传）","直接上传学校《教师课时统计表》《教师任课安排表》《缺、代课统计表》《代课统计表》四份原模板：教师信息+课时、班级任课、双侧缺代课与代课备注自动关联，导出保留全部公式与格式。",`<button class="btn primary" data-go="jw" data-sub="workload">📥 去上传 / 查看课时统计 →</button>`):""}
     </div>
     <div style="margin:14px 0 4px 2px;font-size:12px;color:var(--muted,#64748b)">— 官方格式文件（上级/系统下发的原件，无法要求按总表填，各自专属解析；平时不用管）—</div>
     <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:12px">
@@ -10173,7 +10173,7 @@ ACTIONS.gradeInfoExport=()=>{
   toast(`已导出：在班 ${on.length} 人 · 离校/休学等 ${offStus.length} 人（Sheet3，含 22 班全部记录）· 异动 ${rows2.length} 条——两表合计=全部 ${stus.length} 人`);
 };
 ACTIONS.ioGoSet=()=>go("set");
-/* ================= v209 课时统计模块（年级子页签 + 模板上传通道） =================
+/* ================= v210 课时统计模块（年级子页签 + 四模板上传 + 自动关联） =================
    数据源：内置核验通过的《平昌二中高二年级2026年秋季教师课时统计》（2026-12-22 定案）；
            上传后存入 State.meta.workloadRows（随「年级.json」云同步 + 届别归档）。
    口径要点（详见 2026-12-22 日志，改动务必同步核对）：
@@ -10182,7 +10182,10 @@ ACTIONS.ioGoSet=()=>go("set");
    - 物理 5,2 → 物理方向(1-14)5 / 历史方向(15-21)2；政治 4,2 → 历史方向4 / 物理方向2
    - 重点班 8 个：1、2、3、4、5、6、15、16（18 班为普通班）；J 列只标九大高考学科，只标不计数
    - 缺代课备注按用户 17:03 预览精修版，两侧对称，不改 G/H/I
-   - 上传通道按用户三份原始模板解析：①课时统计表（教师信息+课时）②教师任课安排表（矩阵）③缺代课统计表
+   - 四份原始模板上传通道：①课时统计表（教师信息+课时）②教师任课安排表（矩阵）
+     ③缺、代课统计表（短期，落 workloadLeaves）④代课统计表（长时段，落 workloadSubs）
+   - 自动关联引擎：两表记录统一字段 → 由「教师任课对照表 + 课时统计行」自动补科目、核对任课、
+     定位对应教师行、生成双侧对称备注（去重、不改 G/H/I），统一台账展示
    - 离线版不注入本模块（教师姓名隐私扫描）
 */
 const WORKLOAD_XLSX_B64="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";
@@ -10245,13 +10248,15 @@ function workloadView(){
     <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:10px 0">
       <button class="btn primary" data-act="workloadUpload">📥 上传课时统计表（教师信息+课时）</button>
       <button class="btn primary" data-act="workloadArrangeUpload">📥 上传教师任课安排表</button>
-      <button class="btn" data-act="workloadLeaveUpload">📥 上传缺代课表</button>
+      <button class="btn" data-act="workloadLeaveUpload">📥 上传缺、代课统计表</button>
+      <button class="btn" data-act="workloadSubUpload">📥 上传代课统计表（长时段）</button>
       ${custom?`<button class="btn" data-act="workloadReset">↩ 恢复内置核验版</button>`:""}
       <input type="file" id="wlFile" accept=".xlsx,.xls" style="display:none">
       <input type="file" id="wlArrangeFile" accept=".xlsx,.xls" style="display:none">
       <input type="file" id="wlLeaveFile" accept=".xlsx,.xls" style="display:none">
+      <input type="file" id="wlSubFile" accept=".xlsx,.xls" style="display:none">
     </div>
-    <div class="notice blue" style="margin:8px 0">按你给的三份模板直接上传：①课时统计表（姓名/跨年级/学科/班级/G·H 算式/重点班/行政职务/备注，按表头自动定位）→ 更新本页展示与导出；②教师任课安排表（矩阵式）→ 更新「年级→教师任课」对照表；③缺代课统计表 → 在原备注后追加双侧备注（不改 G/H/I）。未上传时展示内置核验成品。</div>
+    <div class="notice blue" style="margin:8px 0">按你给的四份模板直接上传：①课时统计表（姓名/跨年级/学科/班级/G·H 算式/重点班/行政职务/备注，按表头自动定位）→ 更新本页展示与导出；②教师任课安排表（矩阵式）→ 更新「年级→教师任课」对照表；③缺、代课统计表（短期）与 ④代课统计表（长时段）→ 落库为统一台账，<b>自动关联</b>教师任课表与课时统计行（补科目、核任课、定位教师行），并为请假/缺课人与代课人两侧对称追加备注（不改 G/H/I）。未上传时展示内置核验成品。</div>
     <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px">
       <input id="wlQ" placeholder="搜索姓名 / 学科 / 班级 / 备注" class="searchbox" style="min-width:220px">
       <select id="wlSubj" class="searchbox"><option value="">全部学科</option>${subs.map(s=>`<option value="${esc(s)}">${esc(s)}</option>`).join("")}</select>
@@ -10274,7 +10279,7 @@ function workloadView(){
           const iv=workloadEval(r[5])+workloadEval(r[6]);
           const q=[r[0],r[3],r[4],r[8],r[9],r[10]].join(" ");
           const tags=(r[8]?chip(r[8]):"")+(r[9]?chip(r[9],"ok"):"")+(r[2]?chip("跨年级·"+r[2],"warn"):"")+(r[10]?chip("缺代课","warn"):"");
-          return `<div class="wl-row" data-subj="${esc(s)}" data-key="${r[8]?1:0}" data-q="${esc(q)}" style="display:grid;grid-template-columns:76px minmax(0,1fr) 92px 62px 54px;gap:10px;align-items:center;padding:9px 14px;border-top:1px solid var(--line)">
+          return `<div class="wl-row" data-idx="${rows.indexOf(r)}" data-subj="${esc(s)}" data-key="${r[8]?1:0}" data-q="${esc(q)}" style="display:grid;grid-template-columns:76px minmax(0,1fr) 92px 62px 54px;gap:10px;align-items:center;padding:9px 14px;border-top:1px solid var(--line)">
             <span style="font-weight:600">${esc(r[0])}</span>
             <span>${esc(r[4]||"")}${tags?`<div>${tags}</div>`:""}</span>
             <span title="G 算式：${esc(r[5])}" style="font-family:monospace;font-size:12px;color:var(--muted,#64748b)">G ${esc(r[5]||"—")}</span>
@@ -10285,6 +10290,7 @@ function workloadView(){
         }).join("")}
         </div></div>`;
     }).join("")}</div>
+    ${workloadLedgerView()}
   </div>`;
 }
 workloadView.after=()=>{
@@ -10305,6 +10311,8 @@ workloadView.after=()=>{
   bindFile("workloadUpload","wlFile",workloadUploadFile);
   bindFile("workloadArrangeUpload","wlArrangeFile",workloadArrangeFile);
   bindFile("workloadLeaveUpload","wlLeaveFile",workloadLeaveFile);
+  bindFile("workloadSubUpload","wlSubFile",workloadSubFile);
+  workloadBindLedger();
 };
 function workloadFilter(){
   const q=$("#wlQ"),s=$("#wlSubj"),k=$("#wlKey"),cnt=$("#wlCnt");
@@ -10471,6 +10479,172 @@ function workloadLeaveNotes(r){
     {who:r.sub,note:"【代课人】代"+desc+"，缺课人："+r.absent},
   ];
 }
+/* ④ 代课统计表（长时段：序号/代课教师/代课班级/起止时间/请假教师/备注） */
+function workloadParseSub(wb){
+  const out=[];
+  (wb.SheetNames||[]).forEach(sn=>{
+    const grid=XLSX.utils.sheet_to_json(wb.Sheets[sn],{header:1,raw:true,defval:""});
+    let hi=-1;
+    for(let i=0;i<Math.min(grid.length,10);i++){
+      const cells=(grid[i]||[]).map(workloadCell);
+      if(cells.some(c=>c.includes("代课教师"))&&cells.some(c=>c.includes("请假教师"))){hi=i;break;}
+    }
+    if(hi<0)return;
+    const head=(grid[hi]||[]).map(workloadCell);
+    const ci=(kw)=>head.findIndex(c=>c.includes(kw));
+    const iSeq=ci("序号"),iSub=ci("代课教师"),iCls=ci("代课班级"),iTime=ci("起止时间"),iAbs=ci("请假教师"),iNote=ci("备注");
+    for(let i=hi+1;i<grid.length;i++){
+      const r=grid[i]||[],get=k=>k>=0?workloadCell(r[k]):"";
+      const sub=get(iSub),absent=get(iAbs);
+      if(!absent||!sub)continue;
+      out.push({seq:workloadCell(r[iSeq]),sub:sub,cls:get(iCls),time:get(iTime),absent:absent,
+        note:get(iNote),subj:"",reason:"",src:"sub"});
+    }
+  });
+  if(!out.length)throw new Error("没识别到代课记录，请上传《代课统计表》原模板（含代课教师/代课班级/起止时间/请假教师）");
+  return out;
+}
+/* ===== 自动关联引擎：由任课表 + 课时统计行补科目、核任课、定位教师行、生成双侧备注 ===== */
+function workloadNormCls(s){
+  const m=String(s||"").match(/(\d+)\s*班/);
+  if(m)return String(Number(m[1]));
+  return String(s||"").replace(/班$/,"").replace(/^0+/,"").trim();
+}
+function workloadClsHas(field,cls){
+  if(!cls)return true;
+  return String(field||"").split(/[、,，;；\s]+/).some(c=>workloadNormCls(c)===String(cls));
+}
+function workloadLeaveRecords(){const v=metaGet("workloadLeaves");return Array.isArray(v)?v:[];}
+function workloadSubRecords(){const v=metaGet("workloadSubs");return Array.isArray(v)?v:[];}
+function workloadAllRecords(){
+  return workloadLeaveRecords().map(r=>Object.assign({src:"leave"},r))
+    .concat(workloadSubRecords().map(r=>Object.assign({src:"sub"},r)));
+}
+function workloadLinkInfo(rec,rows,teachers){
+  rows=rows||workloadRows();
+  teachers=teachers||((State.data&&State.data.teachers)||[]);
+  const cls=workloadNormCls(rec.cls);
+  const findBy=(who)=>{
+    const th=teachers.filter(t=>String(t.cls).trim()===cls&&String(t.teacher||"").trim()===who);
+    const ts=th.map(t=>workloadNormSubj(t.subject)).filter(Boolean);
+    if(ts.length)return {subj:WORKLOAD_GAOKAO.find(s=>ts.includes(s))||ts[0],ok:true,src:"任课表",row:-1};
+    const ri=rows.findIndex(r=>r[0]===who&&workloadClsHas(r[4],cls));
+    if(ri>=0)return {subj:workloadNormSubj(rows[ri][3]),ok:true,src:"课时表",row:ri};
+    return {subj:"",ok:false,src:"",row:-1};
+  };
+  const a=findBy(rec.absent),b=findBy(rec.sub);
+  const subj=workloadNormSubj(rec.subj)||a.subj||b.subj||"";
+  const rowA=a.row>=0?a.row:rows.findIndex(r=>r[0]===rec.absent&&(!subj||!r[3]||workloadNormSubj(r[3])===subj)&&workloadClsHas(r[4],cls));
+  const rowB=b.row>=0?b.row:rows.findIndex(r=>r[0]===rec.sub&&(!subj||!r[3]||workloadNormSubj(r[3])===subj)&&workloadClsHas(r[4],cls));
+  const linked=!!(a.ok||b.ok||rowA>=0||rowB>=0);
+  return {cls:cls,subj:subj,linked:linked,absentSrc:a.src,subSrc:b.src,rowA:rowA,rowB:rowB,
+    status:linked?"已关联":(teachers.length?"未关联":"未建任课表")};
+}
+function workloadRecNotes(rec,info){
+  info=info||workloadLinkInfo(rec);
+  if(rec.src==="sub"){
+    const desc=(info.cls||rec.cls)+"班"+(info.subj||"")+" "+rec.time+(rec.reason?" "+rec.reason:"");
+    return [
+      {who:rec.absent,note:"【代课统计·请假人】"+desc+"，代课人："+rec.sub},
+      {who:rec.sub,note:"【代课统计·代课人】代"+desc+"，请假人："+rec.absent}
+    ];
+  }
+  return workloadLeaveNotes(Object.assign({},rec,{subj:info.subj||rec.subj}));
+}
+/* 语义去重：精确文本已存在，或同班同学科同时间且已提到对方姓名，均视为已备注 */
+function workloadNoteExists(note,rec,info,who){
+  if(!note)return false;
+  const clsTxt=(info.cls||rec.cls)+"班",subjTxt=info.subj||rec.subj||"";
+  const other=who===rec.absent?rec.sub:rec.absent;
+  const hasMark=/代课人|缺课人|请假人/.test(note);
+  /* 同班+同学科+同起止时间的备注已存在且带双侧标记（含用户精修措辞/姓名异写/英语→外语归一化），不重复追加 */
+  const keys=[clsTxt+subjTxt+" "+rec.time,clsTxt+(rec.subj||"")+" "+rec.time];
+  if(keys.some(k=>note.includes(k))&&(note.includes(other)||hasMark))return true;
+  /* 用户手工简写（如「代6班化学由2026.11.23始」）无完整起止时间，按班+科+结束日+双侧标记兜底 */
+  const end=String(rec.time||"").split(/[-—~至]/).filter(Boolean).pop().trim();
+  if(end&&hasMark&&note.includes(clsTxt)&&note.includes(subjTxt)&&note.includes(end))return true;
+  return note.includes(workloadRecNotes(rec,info).find(n=>n.who===who).note);
+}
+function workloadApplyNotes(rows,recs){
+  rows=(rows||workloadRows()).map(r=>r.slice());
+  let hit=0,miss=0;
+  (recs||[]).forEach(rec=>{
+    const info=workloadLinkInfo(rec,rows);
+    let applied=0;
+    workloadRecNotes(rec,info).forEach(n=>{
+      const idx=rows.findIndex(r=>r[0]===n.who&&(!info.subj||!r[3]||workloadNormSubj(r[3])===info.subj));
+      if(idx<0)return;
+      if(workloadNoteExists(rows[idx][10]||"",rec,info,n.who)){applied++;return;}
+      const old=rows[idx][10]||"";
+      rows[idx][10]=old?old+"；"+n.note:n.note;
+      hit++;applied++;
+    });
+    if(!applied)miss++;
+  });
+  return {rows:rows,hit:hit,miss:miss};
+}
+function workloadLedgerView(){
+  const recs=workloadAllRecords();
+  if(!recs.length)return `<div class="notice" style="margin-top:12px">🔗 上传「缺、代课统计表」或「代课统计表」后，这里会自动关联教师任课表与课时统计行，生成统一台账与双侧备注。</div>`;
+  const rows=workloadRows(),teachers=(State.data&&State.data.teachers)||[];
+  const linked=recs.filter(r=>workloadLinkInfo(r,rows,teachers).linked).length;
+  return `<div id="wlLedger" style="margin-top:14px;border:1px solid var(--line);border-radius:10px;overflow:hidden">
+    <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:9px 14px;background:var(--card2,#f8fafc)">
+      <b style="font-size:14px">🔗 缺代课 / 代课自动关联台账</b>
+      <span style="font-size:12px;color:var(--muted,#64748b)">共 ${recs.length} 条（缺代课 ${workloadLeaveRecords().length} · 代课统计 ${workloadSubRecords().length}）· 已关联 ${linked} 条</span>
+      <button class="btn" data-act="workloadRelink" style="margin-left:auto">🔄 重新关联备注</button>
+      <button class="btn" data-act="workloadClearRecs">🗑 清空台账</button>
+    </div>
+    <div style="overflow:auto;max-height:320px"><table class="tb" style="min-width:860px">
+      <thead><tr><th>来源</th><th>班级</th><th>科目（自动关联）</th><th>请假/缺课人</th><th>代课人</th><th>起止时间</th><th>关联状态</th><th>对应课时行</th><th>操作</th></tr></thead>
+      <tbody>${recs.map((r,i)=>{
+        const inf=workloadLinkInfo(r,rows,teachers);
+        return `<tr data-rec="${i}"><td>${r.src==="sub"?"代课统计":"缺代课"}</td><td>${esc(inf.cls||r.cls)}</td>
+          <td>${esc(inf.subj||"—")}${!r.subj&&inf.subj?" 🤖":""}</td>
+          <td>${esc(r.absent)}</td><td>${esc(r.sub)}</td><td>${esc(r.time||"")}</td>
+          <td><span class="chip" style="background:${inf.linked?"#ecfdf5;color:#047857":"#fff7ed;color:#c2410c"}">${inf.status}</span></td>
+          <td><span class="wl-jump" data-a="${inf.rowA}" data-b="${inf.rowB}" style="cursor:pointer;color:var(--primary,#2563eb)">${inf.rowA>=0?"缺"+(inf.rowA+1):"—"} / ${inf.rowB>=0?"代"+(inf.rowB+1):"—"}</span></td>
+          <td><button class="btn" data-act="workloadDelRec" data-i="${i}">删除</button></td></tr>`;
+      }).join("")}</tbody></table></div>
+  </div>`;
+}
+function workloadBindLedger(){
+  document.querySelectorAll("#wlLedger .wl-jump").forEach(el=>{
+    el.onclick=()=>{
+      const i=Number(el.dataset.a>=0?el.dataset.a:el.dataset.b);
+      if(i<0)return;
+      const card=document.querySelectorAll("#wlCards .wl-card")[0];
+      const target=document.querySelector('#wlCards .wl-row[data-idx="'+i+'"]');
+      if(!target)return;
+      const list=target.closest(".wl-list");if(list)list.style.display="block";
+      target.scrollIntoView({block:"center",behavior:"smooth"});
+      target.style.background="var(--card2,#f8fafc)";
+      setTimeout(()=>target.style.background="",1800);
+    };
+  });
+}
+function workloadRecordPreview(title,recs,key,desc){
+  const rows=workloadRows(),teachers=(State.data&&State.data.teachers)||[];
+  const linked=recs.filter(r=>workloadLinkInfo(r,rows,teachers).linked).length;
+  openModal(title+" · 预览",`<div class="notice blue">识别到 <b>${recs.length}</b> 条记录，自动关联到教师任课表 / 课时统计行 <b>${linked}</b> 条；${esc(desc)}。带 🤖 的科目为自动补全。</div>
+    <div style="max-height:220px;overflow:auto"><table class="tb"><thead><tr><th>班级</th><th>科目</th><th>请假/缺课人</th><th>代课人</th><th>时间</th><th>关联</th></tr></thead><tbody>
+    ${recs.slice(0,12).map(r=>{
+      const inf=workloadLinkInfo(r,rows,teachers);
+      return `<tr><td>${esc(inf.cls||r.cls)}</td><td>${esc(inf.subj||"—")}${!r.subj&&inf.subj?" 🤖":""}</td><td>${esc(r.absent)}</td><td>${esc(r.sub)}</td><td>${esc(r.time||"")}</td><td>${inf.status}</td></tr>`;
+    }).join("")}
+    </tbody></table></div>${recs.length>12?`<div class="muted">… 其余 ${recs.length-12} 条已识别</div>`:""}
+    <label style="display:block;margin-top:10px;font-size:13px;cursor:pointer"><input type="checkbox" id="wlSyncNote" checked> 同时按双侧对称追加备注到课时统计表（<b>不改 G/H/I 课时算式</b>，重复备注自动跳过）</label>`,
+    `<button class="btn" data-act="closeModal">取消</button><button class="btn primary" id="wlRecOk">确认保存并关联</button>`);
+  $("#wlRecOk").onclick=async()=>{
+    await saveMeta(key,recs);
+    let hit=0;
+    if($("#wlSyncNote")&&$("#wlSyncNote").checked){
+      const ap=workloadApplyNotes(workloadRows(),recs);
+      if(ap.hit){await saveMeta("workloadRows",ap.rows);hit=ap.hit;}
+    }
+    closeModal();render();toast("已保存 "+recs.length+" 条记录，自动关联备注 "+hit+" 条");
+  };
+}
 /* 上传文件 → 预览确认 → 应用 */
 async function workloadUploadFile(file){
   try{
@@ -10515,34 +10689,40 @@ async function workloadArrangeFile(file){
 }
 async function workloadLeaveFile(file){
   try{
-    const wb=await workloadReadFile(file),recs=workloadParseLeave(wb);
-    openModal("上传缺代课表 · 预览",`<div class="notice blue">识别到 <b>${recs.length}</b> 条缺代课记录。确认后在当前课时统计表按姓名+学科匹配，为缺课人与代课人两侧对称追加备注（<b>不改 G/H/I 课时算式</b>）；已存在的相同备注不会重复追加。</div>
-      <div style="max-height:200px;overflow:auto"><table class="tb"><thead><tr><th>科目</th><th>班级</th><th>缺课人</th><th>代课人</th><th>时间</th></tr></thead><tbody>
-      ${recs.slice(0,8).map(r=>`<tr><td>${esc(r.subj)}</td><td>${esc(r.cls)}</td><td>${esc(r.absent)}</td><td>${esc(r.sub)}</td><td>${esc(r.time)}</td></tr>`).join("")}
-      </tbody></table></div>`,
-      `<button class="btn" data-act="closeModal">取消</button><button class="btn primary" id="wlLvOk">确认追加备注</button>`);
-    $("#wlLvOk").onclick=async()=>{
-      const rows=workloadRows().map(r=>r.slice());let hit=0;
-      rows.forEach(r=>{
-        let note=r[10]||"";
-        recs.forEach(rec=>{
-          if(r[0]!==rec.absent&&r[0]!==rec.sub)return;
-          if(rec.subj&&r[3]&&workloadNormSubj(rec.subj)!==workloadNormSubj(r[3]))return;
-          workloadLeaveNotes(rec).forEach(n=>{
-            if(n.who!==r[0])return;
-            if(note&&note.includes(n.note))return;
-            note=note?note+"；"+n.note:n.note;hit++;
-          });
-        });
-        r[10]=note||null;
-      });
-      await saveMeta("workloadRows",rows);closeModal();render();toast("缺代课双侧备注已追加 "+hit+" 条（未改动课时算式）");
-    };
+    const wb=await workloadReadFile(file),recs=workloadParseLeave(wb).map(r=>Object.assign({src:"leave"},r));
+    workloadRecordPreview("上传缺、代课统计表",recs,"workloadLeaves","落库台账并自动关联教师任课表与课时统计行");
+  }catch(e){console.error(e);toast("上传失败："+((e&&e.message)||e));}
+}
+async function workloadSubFile(file){
+  try{
+    const wb=await workloadReadFile(file),recs=workloadParseSub(wb);
+    workloadRecordPreview("上传代课统计表（长时段）",recs,"workloadSubs","自动从任课表 / 课时表补科目，双侧追加代课备注");
   }catch(e){console.error(e);toast("上传失败："+((e&&e.message)||e));}
 }
 ACTIONS.workloadUpload=()=>{const f=$("#wlFile");if(f)f.click();};
 ACTIONS.workloadArrangeUpload=()=>{const f=$("#wlArrangeFile");if(f)f.click();};
 ACTIONS.workloadLeaveUpload=()=>{const f=$("#wlLeaveFile");if(f)f.click();};
+ACTIONS.workloadSubUpload=()=>{const f=$("#wlSubFile");if(f)f.click();};
+ACTIONS.workloadRelink=async()=>{
+  const recs=workloadAllRecords();
+  if(!recs.length){toast("台账为空，请先上传缺代课表或代课统计表");return;}
+  const ap=workloadApplyNotes(workloadRows(),recs);
+  if(ap.hit)await saveMeta("workloadRows",ap.rows);
+  render();toast("重新关联完成：新增备注 "+ap.hit+" 条，未匹配 "+ap.miss+" 条（G/H/I 未改动）");
+};
+ACTIONS.workloadClearRecs=async()=>{
+  if(!confirm("清空缺代课 / 代课台账记录？已写入课时统计表的备注不会被删除（避免误伤手工精修）。"))return;
+  await saveMeta("workloadLeaves",null);await saveMeta("workloadSubs",null);
+  render();toast("台账已清空");
+};
+ACTIONS.workloadDelRec=async(id,el)=>{
+  const i=Number(el&&el.dataset?el.dataset.i:-1);
+  const recs=workloadAllRecords();if(i<0||i>=recs.length)return;
+  recs.splice(i,1);
+  await saveMeta("workloadLeaves",recs.filter(r=>r.src==="leave").map(r=>{const x=Object.assign({},r);delete x.src;return x;}));
+  await saveMeta("workloadSubs",recs.filter(r=>r.src==="sub").map(r=>{const x=Object.assign({},r);delete x.src;return x;}));
+  render();toast("已删除该条台账记录");
+};
 ACTIONS.workloadReset=async()=>{
   if(!confirm("恢复内置核验版课时统计？已上传的行数据将从本机与云端移除（原始 Excel 文件仍在你电脑上）。"))return;
   await saveMeta("workloadRows",null);render();toast("已恢复内置核验版（87 人 / 938 节）");
@@ -10857,7 +11037,7 @@ const Sync={
   EX_ARC_APP:"teacherBoardExamsArc",
   CH:[
     {key:"cfg",file:"配置.json",app:"tbCfg",meta:["settings","periods","seededClsSched","seededTeachers"],stores:[],label:"配置"},
-    {key:"jd",file:"年级.json",app:"tbJd",meta:["kbKid","kbCombo","kbDef","workloadRows"],stores:["students","transfers","teachers","examplan","invigilate"],label:"年级"},
+    {key:"jd",file:"年级.json",app:"tbJd",meta:["kbKid","kbCombo","kbDef","workloadRows","workloadLeaves","workloadSubs"],stores:["students","transfers","teachers","examplan","invigilate"],label:"年级"},
     {key:"ex",file:"成绩数据.json",app:"teacherBoardExams",stores:["exams"],mode:"replace",label:"成绩"},
     {key:"cls",file:"班级.json",app:"tbCls",meta:["classSched","mySched","weekend","commMigrated"],stores:["duties","activities","contacts"],label:"班级"},
     {key:"jks",file:"教科室.json",app:"tbJks",meta:[],stores:["projects","projTasks","docs","archive","achievements","jyacts","files"],label:"教科室"},
