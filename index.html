@@ -426,7 +426,7 @@ break;case"<bookViews":;case"<bookViews>":;case"</bookViews>":break;case"<workbo
 window.ensurePptx=()=>new Promise((res,rej)=>{if(window.PptxGenJS)return res();const s=document.createElement("script");s.src="pptxgen.bundle.js";s.onload=()=>window.PptxGenJS?res():rej(new Error("组件异常"));s.onerror=()=>rej(new Error("未找到 pptxgen.bundle.js（PPT 组件需与页面同目录）"));document.head.appendChild(s);});</script>
 <script>
 "use strict";
-window.APP_VERSION="v220";
+window.APP_VERSION="v221";
 "use strict";
 /* ================= 工具 ================= */
 /* 版本号：由 build.py 注入 window.APP_VERSION，显示在顶栏标题下方 */
@@ -4603,7 +4603,8 @@ function notesView(){
 /* v217 我的监考：从 invigilate 台账派生，按日期/轮次列出 */
 function myInvigCard(){
   const who=(settings().myName||"").trim(),list=typeof invigMyList==="function"?invigMyList(who):[];
-  return `<div class="card"><h3>🎤 我的监考安排<span class="sub">${who?esc(who)+" · 共 "+list.length+" 次":"先填写「我的姓名」后可查看"}</span><span class="spacer"></span>
+  const tname=typeof termNow==="function"?termNow():"";
+  return `<div class="card"><h3>🎤 我的监考安排<span class="sub">${tname?esc(tname)+" · ":""}${who?esc(who)+" · 共 "+list.length+" 次":"先填写「我的姓名」后可查看"}</span><span class="spacer"></span>
     <button class="btn sm" data-go="jw" data-sub="invig">查看周练监考编排 →</button>
     <button class="btn sm" data-go="jw" data-sub="invigStat">查看监考总览 →</button></h3>
     ${list.length?`<table class="tb"><thead><tr><th>日期</th><th>轮次</th><th>考试</th><th>地点</th><th>类型</th></tr></thead><tbody>
@@ -4618,6 +4619,7 @@ AppModule({id:"gr",icon:"user",label:"个人",order:5,render:renderGr});
 /* v112：页签改三元组 [key, 文案, 图标键]，图标由 ico() 扁平渲染 */
 const SET_TABS=[
   ["basic","基本信息","school"],
+  ["term","学期管理","clock"],
   ["upload","资料上传","upload"],
   ["lines","成绩统计口径","sliders"],
   ["sync","同步与备份","cloud"],
@@ -4708,7 +4710,7 @@ function renderSet(){
     :SET_TABS.filter(t=>!(typeof Sync!=="undefined"&&Sync.visitorRO&&Sync.visitorRO()&&t[0]==="upload"))
     /* v192：届别管理页签只在彩蛋解锁期间出现；「重新上锁」后页签整个消失，需重新连点版本号 7 次展开 */
       .filter(t=>t[0]!=="grad"||(typeof Grad!=="undefined"&&Grad.eggDone&&Grad.eggDone()));
-  const map={basic:setTabBasic,upload:(typeof setTabUpload==="function"?setTabUpload:setTabBasic),lines:setTabLines,sync:setTabSync,periods:setTabPeriods,secure:setTabSecure,aisvc:(typeof aiSettingsView==="function"?aiSettingsView:setTabBasic),grad:(typeof Grad!=="undefined"?()=>Grad.view():setTabBasic)};
+  const map={basic:setTabBasic,term:(typeof termView==="function"?termView:setTabBasic),upload:(typeof setTabUpload==="function"?setTabUpload:setTabBasic),lines:setTabLines,sync:setTabSync,periods:setTabPeriods,secure:setTabSecure,aisvc:(typeof aiSettingsView==="function"?aiSettingsView:setTabBasic),grad:(typeof Grad!=="undefined"?()=>Grad.view():setTabBasic)};
   let sub=tab==="upload"&&tabs.every(t=>t[0]!=="upload")?"basic":tab;
   if(sub==="grad"&&!(typeof Grad!=="undefined"&&Grad.eggDone&&Grad.eggDone()))sub="basic";
   if(visitorView()&&sub!=="sync")sub="sync";
@@ -5298,6 +5300,7 @@ const Grad={
       const CLEAR_STORES=["students","transfers","exams","examplan","invigilate","duties","activities","contacts","comm"];
       for(const s of CLEAR_STORES){await DB.clear(s);State.data[s]=[];}
       for(const k of ["kbKid","kbCombo","kbDef"]){delete State.meta[k];await DB.metaSet(k,null);}
+      if(State.meta.settings){delete State.meta.settings.term;delete State.meta.settings.termSealed;await DB.metaSet("settings",State.meta.settings);}
       const ng={enabled:true,cohort:newCohort,fresh:true,s3:{done:true,at:new Date().toLocaleString("zh-CN")}};
       await this.saveGw(ng);
       if(typeof CommSync!=="undefined")try{CommSync.changed();}catch(e){}
@@ -8615,9 +8618,10 @@ ACTIONS.kbCommitLedger=(id,btn)=>{
     <div class="muted" style="margin-top:6px">共 ${cur.result.arranged.length} 个考室；入账后可在「教务 → 考务 → 监考总览」一键统计一表清。</div>`,
     `<button class="btn" data-act="closeModal">取消</button><button class="btn primary" id="klDo">⬆️ 确认写入台账</button>`);
   $("#klDo").onclick=async()=>{
+    if(typeof termWritable==="function"&&!termWritable())return;
     const exam=($("#klExam")||{}).value.trim()||"大型考试",date=($("#klDate")||{}).value||"";
     if(!date)return toast("请手动填写考试日期");
-    const batch=exam+"|"+date;
+    const batch=exam+"|"+date,term=typeof termNow==="function"?termNow():"";
     const old=(State.data.invigilate||[]).filter(r=>r.kind==="大型考试"&&r.batch===batch);
     for(const r of old)await delRec("invigilate",r.id);
     let n=0;
@@ -8626,7 +8630,7 @@ ACTIONS.kbCommitLedger=(id,btn)=>{
       for(const name of names){
         await putRec("invigilate",{id:uid(),date,session:"大型考试值守",exam,
           place:room.roomName+"（"+room.location+"）",teachers:name,
-          cls:room.roomName,round:"",kind:"大型考试",role:"",batch,note:""});
+          cls:room.roomName,round:"",kind:"大型考试",role:"",batch,term,note:""});
         n++;
       }
     }
@@ -10645,6 +10649,7 @@ function workloadView(){
   return `<div class="card">
     <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
       <h3 style="margin:0">📊 ${esc(WORKLOAD_TITLE)}</h3>
+      <span class="chip" style="background:#f1f5f9;color:#334155">${esc(typeof termNow==="function"?termNow():"")}</span>
       <span class="chip" style="background:${custom?"#ecfdf5;color:#047857":"#dbeafe;color:#1d4ed8"}">${custom?"已上传模板":"内置核验版"}</span>
       <button class="btn primary" data-act="wlLeaveAdd">＋ 登记请假/代课</button>
       <button class="btn" data-act="wlLedgerGo">📋 请假·代课总览</button>
@@ -11414,7 +11419,7 @@ function workloadDownloadXlsx(){
   const blob=new Blob([arr],{type:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"});
   const a=document.createElement("a");
   a.href=URL.createObjectURL(blob);
-  a.download="平昌二中高二年级2026年秋季教师课时统计.xlsx";
+  a.download="平昌二中高二年级教师课时统计_"+(typeof termNow==="function"?termNow():"")+".xlsx";
   document.body.appendChild(a);a.click();a.remove();
   setTimeout(()=>URL.revokeObjectURL(a.href),3000);
 }
@@ -11619,7 +11624,7 @@ function tprofCard(t){
       <b style="font-weight:600">关联工作</b>
       <span class="tag" style="border-radius:999px;padding:2px 9px;font-size:11px;background:#f8fafc;border:1px solid #e2e8f0">课时 ${link.week!=null?link.week+" 节/周":"—"}</span>
       <span class="tag" style="border-radius:999px;padding:2px 9px;font-size:11px;background:#f8fafc;border:1px solid #e2e8f0">请假/代课 ${noteCnt} 条</span>
-      <span class="tag" style="border-radius:999px;padding:2px 9px;font-size:11px;background:#f8fafc;border:1px solid #e2e8f0">监考 ${typeof invigCountOf==="function"?invigCountOf(name):"—"} 次${typeof invigCountParts==="function"?(()=>{const p=invigCountParts(name);return `（周练 ${p.weekly} · 大考 ${p.exam}）`;}):""}</span>
+      <span class="tag" style="border-radius:999px;padding:2px 9px;font-size:11px;background:#f8fafc;border:1px solid #e2e8f0" title="默认统计当前学期">本学期监考 ${typeof invigCountOf==="function"?invigCountOf(name):"—"} 次${typeof invigCountParts==="function"?(()=>{const p=invigCountParts(name);return `（周练 ${p.weekly} · 大考 ${p.exam}）`;}):""}</span>
       <span class="tag" style="border-radius:999px;padding:2px 9px;font-size:11px;background:#f8fafc;border:1px solid #e2e8f0">教研 — 条</span>
       <button class="btn sm" data-act="wlLeaveFor" data-name="${escA(name)}" title="查看该教师请假/代课记录或新增登记">＋ 登记 / 查看请假</button>
       ${leaveNow.length?`<span style="font-size:11.5px;color:#b45309">当前在假，代课：${esc(leaveNow.map(r=>r.cls+"班"+r.sub).join("、"))}</span>`:""}
@@ -12104,7 +12109,7 @@ function invigFallbackDate(round,cfg){
   return t.getFullYear()+"-"+p(t.getMonth()+1)+"-"+p(t.getDate());
 }
 function invigWeekLedger(){
-  return (State.data.invigilate||[]).filter(r=>invigKindOf(r)===INVIG_KIND_WEEKLY||!r.kind);
+  return (State.data.invigilate||[]).filter(r=>(invigKindOf(r)===INVIG_KIND_WEEKLY||!r.kind)&&(typeof termIn!=="function"||termIn(r)));
 }
 function invigLoadFromLedger(){
   const m={};
@@ -12115,7 +12120,8 @@ function invigNextRoundNo(){
   return invigWeekLedger().reduce((a,r)=>Math.max(a,Number(r.round)||0),0)+1;
 }
 async function invigWriteRounds(plan,append){
-  const cfg=invigCfg(),dates=invigRoundDates();
+  if(typeof termWritable==="function"&&!termWritable())return 0;
+  const cfg=invigCfg(),dates=invigRoundDates(),term=typeof termNow==="function"?termNow():"";
   if(!append){
     const old=invigWeekLedger();
     for(const r of old)await delRec("invigilate",r.id);
@@ -12134,7 +12140,7 @@ async function invigWriteRounds(plan,append){
       if(!row.teacher)continue;
       await putRec("invigilate",{id:uid(),date:rd[0]||"",dates:rd.join(","),session:"第"+g.round+"轮",
         exam:cfg.exam||"周练",place:"本班教室（"+row.cls+"班）",teachers:row.teacher,
-        cls:row.cls,round:g.round,kind:INVIG_KIND_WEEKLY,role:row.role,batch,note:""});
+        cls:row.cls,round:g.round,kind:INVIG_KIND_WEEKLY,role:row.role,batch,term,note:""});
       n++;
     }
   }
@@ -12238,6 +12244,7 @@ ACTIONS.invigSwapRound=(id,btn)=>{
      <div style="max-height:400px;overflow:auto"><table class="tb"><thead><tr><th>考室</th><th>学科</th><th>监考教师</th></tr></thead><tbody>${rows}</tbody></table></div>`,
     `<button class="btn" data-act="closeModal">取消</button><button class="btn primary" id="isrSave">💾 保存本轮换人</button>`);
   $("#isrSave").onclick=async()=>{
+    if(typeof termWritable==="function"&&!termWritable())return;
     let n=0;
     for(const sel of [...document.querySelectorAll("#modalBox .isrSel")]){
       const c=sel.dataset.c,name=sel.value;
@@ -12285,6 +12292,7 @@ ACTIONS.invigDatesModal=(id,btn)=>{
     document.querySelector("#modalBox [style*='max-height:390px']").appendChild(wrap);bind();
   };
   $("#idSave").onclick=async()=>{
+    if(typeof termWritable==="function"&&!termWritable())return;
     const out=[...document.querySelectorAll("#modalBox .idRow")].map(r=>[...r.querySelectorAll(".idD")].map(x=>x.value).filter(Boolean));
     if(!out.length)return toast("至少保留一轮");
     await saveMeta("invigCfg",Object.assign({},invigCfg(),{roundDates:out,rounds:out.length}));
@@ -12370,6 +12378,7 @@ ACTIONS.invigSwap=(id,btn)=>{
     `<button class="btn" data-act="closeModal">取消</button><button class="btn primary" id="invSwapDo">💾 保存换人（同步台账）</button>`);
   $("#invSwapDo").onclick=async()=>{
     const n=$("#invSwapSel").value;if(!n)return toast("请选择监考教师");
+    if(typeof termWritable==="function"&&!termWritable())return;
     if(!rec)return toast("本轮尚未排定，请先排定后再换人");
     const old=rec.teachers||"";
     await putRec("invigilate",Object.assign({},rec,{teachers:n,note:n===old?"":"换人："+old+"→"+n}));
@@ -12381,6 +12390,7 @@ ACTIONS.invigCommit=async()=>{
   const cfg=invigCfg(),ds=invigRoundDates(),N=Math.max(cfg.rounds||7,ds.length);
   const p=invigPlan({rounds:N,startRound:1,baseLoad:{}});
   const n=await invigWriteRounds(p,false);
+  if(!n)return;
   toast("已排定并写入台账："+n+" 条（"+p.rounds.length+" 轮 × 21 室），已同步");
   State.invigRound=1;go("jw","invig");
 };
@@ -12390,6 +12400,7 @@ ACTIONS.invigScheduleNext=async()=>{
   if(nextR>ds.length)return toast("本学期 "+ds.length+" 轮已排完；如需加练请先在「轮次日期清单」增加一轮");
   const p=invigPlan({rounds:1,startRound:nextR,baseLoad:invigLoadFromLedger()});
   const n=await invigWriteRounds(p,true);
+  if(!n)return;
   toast("已排定第 "+nextR+" 轮并追加台账："+n+" 条，已同步");
   State.invigRound=nextR;go("jw","invig");
 };
@@ -12599,6 +12610,7 @@ function invigTeacherNames(s){
 function invigStatMap(){
   const m={};
   (State.data.invigilate||[]).forEach(r=>{
+    if(typeof termIn==="function"&&!termIn(r))return;
     const kind=invigKindOf(r),batch=invigBatchOf(r),key=kind+"|"+batch;
     invigTeacherNames(r.teachers).forEach(n=>{
       const o=m[n]||(m[n]={name:n,weekly:0,exam:0,total:0,weeklySet:new Set(),examSet:new Set(),details:[]});
@@ -12618,6 +12630,7 @@ function invigMyList(name){
   const n=teacherNormName(name||"");if(!n)return [];
   const seen=new Set(),out=[];
   (State.data.invigilate||[]).forEach(r=>{
+    if(typeof termIn==="function"&&!termIn(r))return;
     if(!invigTeacherNames(r.teachers).includes(n))return;
     const k=invigKindOf(r)+"|"+invigBatchOf(r)+"|"+(r.place||"");
     if(seen.has(k))return;seen.add(k);out.push(r);
@@ -12655,9 +12668,10 @@ function invigStatView(){
     <td style="text-align:center">${esc(r.age||"—")}</td><td style="text-align:center">${r.weekly}</td>
     <td style="text-align:center">${r.exam}</td><td style="text-align:center;font-weight:600">${r.total}</td>
     <td style="text-align:left;font-size:11.5px">${esc(r.detail||"—")}</td></tr>`).join("");
-  return `<div class="card"><h3>📊 期末监考总览 · 一表清<span class="sub">周练一轮记 1 次 · 大型考试一场记 1 次 · 统一台账去重统计</span><span class="spacer"></span>
+  const tname=typeof termNow==="function"?termNow():"";
+  return `<div class="card"><h3>📊 期末监考总览 · 一表清<span class="sub">${esc(tname)} · 本周练一轮记 1 次 · 大型考试一场记 1 次</span><span class="spacer"></span>
     ${ro?"":`<button class="btn primary" data-act="invigExportFinal">📥 一键导出监考表与一表清</button>`}</h3>
-    <div class="notice blue">统计口径：周练按<b>轮</b>去重、大型考试按<b>场</b>去重，一室多人按姓名拆分；换人与月考入账后自动刷新，教师信息卡片同步显示「监考 N 次（周练 X · 大考 Y）」。</div>
+    <div class="notice blue">默认收束到当前学期 <b>${esc(tname)}</b>，学期切换可在「设置 → 学期」操作。统计口径：周练按<b>轮</b>去重、大型考试按<b>场</b>去重，一室多人按姓名拆分；换人与月考入账后自动刷新，教师信息卡片同步显示「监考 N 次（周练 X · 大考 Y）」。</div>
     <div class="frow" style="gap:10px;flex-wrap:wrap;margin-bottom:10px">
       <div class="field" style="width:150px"><label>起始日期</label><input type="date" id="stFrom" value="${escA(State.invigStatFrom||"")}"></div>
       <div class="field" style="width:150px"><label>截止日期</label><input type="date" id="stTo" value="${escA(State.invigStatTo||"")}"></div>
@@ -12691,7 +12705,8 @@ ACTIONS.invigExportFinal=()=>{
   const wb=XLSX.utils.book_new(),ws=XLSX.utils.aoa_to_sheet(aoa);
   ws["!cols"]=[{wch:6},{wch:12},{wch:12},{wch:6},{wch:11},{wch:13},{wch:8},{wch:60}];
   XLSX.utils.book_append_sheet(wb,ws,"监考次数一表清");
-  XLSX.writeFile(wb,"高2025级期末监考次数一表清.xlsx");
+  const tname=typeof termNow==="function"?termNow():"";
+  XLSX.writeFile(wb,"高2025级期末监考次数一表清_"+tname+".xlsx");
   if(typeof invigExportXlsxTpl==="function")invigExportXlsxTpl();
   toast("已导出：期末监考次数一表清 + 周练值守表（模板格式）");
 };
@@ -13088,6 +13103,106 @@ function examExportDocx(d){
   toast("已按 Word 模板导出："+a.download);
   return blob;
 }
+
+/* ================= v221 学期管理与封存归档 =================
+   测试期口径：学期标签 + 默认收束视角 + 期末封存（云端私仓只读快照）+ 解封补录；
+   课时与监考数据允许覆盖重来，不做多学期分槽。 */
+const TERM_DEF="2026年秋高2025级";
+function termNow(){return String((settings().term||TERM_DEF)).trim()||TERM_DEF;}
+function termOf(r){return (r&&r.term)?String(r.term):termNow();}
+function termIn(r){return termOf(r)===termNow();}
+function termSealed(){const s=settings().termSealed||{};return !!s[termNow()];}
+function termWritable(){
+  if(termSealed()){toast("📦 本学期「"+termNow()+"」已封存，请到「设置 → 学期」点「解封补录」后再改");return false;}
+  return true;
+}
+function termArchiveFile(){return "学期归档_"+termNow()+"_年级.json";}
+function termView(){
+  const name=termNow(),sealed=termSealed(),file=termArchiveFile();
+  const st=(typeof invigStatMap==="function")?invigStatMap():{};
+  const recs=(State.data.invigilate||[]).filter(r=>termIn(r));
+  const weekly=recs.filter(r=>invigKindOf(r)==="周练").length,exam=recs.filter(r=>invigKindOf(r)==="大型考试").length;
+  return `<div class="card"><h3>📅 学期管理与封存<span class="sub">当前学期 · 统计默认收束 · 期末云端归档</span></h3>
+    <div class="notice blue">当前学期：<b>${esc(name)}</b>　${sealed?'<b style="color:var(--status-danger,#dc2626)">● 已封存（只读）</b>':'<b style="color:var(--status-success,#16a34a)">● 未封存</b>'}。
+      教师卡片、监考总览、个人监考与课时统计<b>默认只看当前学期</b>。测试期课时与监考可直接覆盖重来；期末封存会把定稿写入云端私仓只读快照，下学期可放心开启。</div>
+    <div class="frow" style="gap:10px;flex-wrap:wrap;align-items:flex-end">
+      <div class="field" style="flex:1;min-width:240px"><label>学期名称（格式：2026年秋高2025级）</label><input id="termName" value="${escA(name)}"></div>
+      <button class="btn" data-act="termSaveName">💾 保存学期名</button>
+      <button class="btn primary" data-act="termSealDo">📦 封存本学期</button>
+      ${sealed?`<button class="btn" data-act="termUnsealDo">🔓 解封补录</button>`:""}
+      <button class="btn" data-act="termSwitchDo">🆕 开启下学期</button>
+    </div>
+    <div style="display:flex;gap:10px;flex-wrap:wrap;margin:12px 0">
+      <div style="background:var(--muted);border-radius:8px;padding:8px 14px;min-width:130px"><div style="font-size:11.5px;color:var(--muted-foreground)">本学期监考记录</div><div style="font-size:19px;font-weight:600">${recs.length}</div><div style="font-size:11px;color:var(--muted-foreground)">周练 ${weekly} · 大考 ${exam}</div></div>
+      <div style="background:var(--muted);border-radius:8px;padding:8px 14px;min-width:130px"><div style="font-size:11.5px;color:var(--muted-foreground)">涉及教师</div><div style="font-size:19px;font-weight:600">${Object.keys(st).length}</div></div>
+      <div style="background:var(--muted);border-radius:8px;padding:8px 14px;min-width:260px"><div style="font-size:11.5px;color:var(--muted-foreground)">云端归档文件</div><div style="font-size:12px;margin-top:3px" id="termArchStat">${esc(file)}</div></div>
+    </div>
+    <div class="muted" style="font-size:12px;line-height:1.8">
+      · <b>封存本学期</b>：导出定稿 Excel（监考一表清＋课时统计）＋ 自动写私仓只读快照「${esc(file)}」并拉回校验。<br>
+      · <b>解封补录</b>：封存后发现漏记，解封后补录并留痕，补完可重新封存。<br>
+      · <b>开启下学期</b>：设置新学期名（如 2027年春高2025级），清空测试期监考台账与课时等可覆盖数据重新排；上学期定稿已在私仓，不会丢失。
+    </div>
+  </div>`;
+}
+termView.after=()=>{
+  if(typeof Sync==="undefined"||!Sync._statFile)return;
+  const box=$("#termArchStat");if(!box)return;
+  Sync._statFile(termArchiveFile()).then(r=>{
+    if($("#termArchStat"))$("#termArchStat").textContent=termArchiveFile()+(r?" ✅ 已归档":"（尚未归档）");
+  }).catch(()=>{});
+};
+ACTIONS.termSaveName=async()=>{
+  const v=($("#termName")||{}).value.trim();
+  if(!v)return toast("请填写学期名称");
+  await saveMeta("settings",Object.assign({},settings(),{term:v}));
+  render();toast("当前学期已设为："+v);
+};
+/* 写云端只读归档并拉回校验 */
+async function termArchive(){
+  if(typeof Sync==="undefined"||!Sync._writeFile)return {ok:false,err:"云端同步未连接"};
+  const file=termArchiveFile();
+  const payload={app:"tbTermArchive",term:termNow(),at:new Date().toISOString(),ver:window.APP_VERSION,
+    meta:{settings:State.meta.settings,workloadRows:State.meta.workloadRows,workloadLeaves:State.meta.workloadLeaves,
+      workloadSubs:State.meta.workloadSubs,workloadManual:State.meta.workloadManual,invigExempt:State.meta.invigExempt,
+      invigExtra:State.meta.invigExtra,invigCfg:State.meta.invigCfg,teacherProfiles:State.meta.teacherProfiles},
+    invigilate:State.data.invigilate||[],teachers:State.data.teachers||[]};
+  const st=await Sync._statFile(file);
+  await Sync._writeFile(file,payload,st&&st.sha,"学期归档");
+  const f=await Sync._readFile(file);
+  return {ok:!!f&&f.text===JSON.stringify(payload),file,err:f?"拉回校验不一致":"归档读取失败"};
+}
+ACTIONS.termSealDo=async()=>{
+  if(termSealed())return toast("本学期已封存");
+  if(!confirm("封存「"+termNow()+"」？将导出定稿 Excel 并写云端私仓只读归档，封存后写入需先「解封补录」。继续吗？"))return;
+  const okW=termWritable();if(!okW)return;
+  toast("正在封存：导出定稿并写云端归档…",8000);
+  if(typeof ACTIONS.invigExportFinal==="function")ACTIONS.invigExportFinal();
+  const a=await termArchive();
+  if(!a.ok)return toast("归档失败："+(a.err||"未知错误")+"（未标记封存，可重试）");
+  const s=Object.assign({},settings().termSealed||{});s[termNow()]=true;
+  await saveMeta("settings",Object.assign({},settings(),{termSealed:s}));
+  render();toast("已封存「"+termNow()+"」，私仓归档："+a.file);
+};
+ACTIONS.termUnsealDo=async()=>{
+  if(!termSealed())return toast("本学期未封存");
+  if(!confirm("解封「"+termNow()+"」以补录漏记？补录完成后可再次封存。继续吗？"))return;
+  const s=Object.assign({},settings().termSealed||{});delete s[termNow()];
+  await saveMeta("settings",Object.assign({},settings(),{termSealed:s}));
+  render();toast("已解封，可补录；请注明补记内容");
+};
+ACTIONS.termSwitchDo=async()=>{
+  const name=(prompt("输入新学期名称（如：2027年春高2025级）：",termNow().replace(/^(\d{4})年秋/,"$1年春").replace(/^(\d{4})年春/,($0,y)=>(Number(y)+1)+"年秋"))||"").trim();
+  if(!name)return toast("已取消");
+  if(!termSealed()&&!confirm("当前学期「"+termNow()+"」尚未封存归档。切换将清空测试期监考台账与课时数据重新排，建议先封存。仍要继续吗？"))return;
+  if(!confirm("确认开启「"+name+"」？将清空当前测试期监考台账与课时等可覆盖数据（上学期定稿已在私仓归档）。"))return;
+  const clears=["invigilate"];
+  for(const s of clears)await DB.clear(s);
+  State.data.invigilate=[];
+  for(const k of ["workloadRows","workloadLeaves","workloadSubs","workloadManual"])await saveMeta(k,null);
+  await saveMeta("settings",Object.assign({},settings(),{term:name,termSealed:{}}));
+  State.invigRound=1;State.invigStatFrom="";State.invigStatTo="";State.invigStatKind="";
+  render();toast("已开启新学期："+name+"（测试期数据已清空，可重新排定）");
+};
 
 /* ==================== v79 一键生成汇报 PPT（浏览器内直接出，无AI） ==================== */
 /* 原则：所有数字 100% 来自 buildGradePack()（与页面显示同一套统计函数），本模块只做
