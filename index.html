@@ -426,7 +426,7 @@ break;case"<bookViews":;case"<bookViews>":;case"</bookViews>":break;case"<workbo
 window.ensurePptx=()=>new Promise((res,rej)=>{if(window.PptxGenJS)return res();const s=document.createElement("script");s.src="pptxgen.bundle.js";s.onload=()=>window.PptxGenJS?res():rej(new Error("组件异常"));s.onerror=()=>rej(new Error("未找到 pptxgen.bundle.js（PPT 组件需与页面同目录）"));document.head.appendChild(s);});</script>
 <script>
 "use strict";
-window.APP_VERSION="v226";
+window.APP_VERSION="v227";
 "use strict";
 /* ================= 工具 ================= */
 /* 版本号：由 build.py 注入 window.APP_VERSION，显示在顶栏标题下方 */
@@ -7871,6 +7871,15 @@ function kbParseRoomsGrid(grid){
   if(!rooms.length)throw new Error("没有解析到考室数据");
   return rooms;
 }
+/* v227 用户定案：所有考试监考名单不出现非高考科目老师——导入（粘贴/文件）时自动过滤 */
+function kbFilterNine(list){
+  const subjAll={};(State.data.teachers||[]).forEach(t=>{const n=teacherNormName(t.teacher);if(n&&!subjAll[n])subjAll[n]=tmapNormSubj(t.subject);});
+  const nine=typeof INVIG_NINE!=="undefined"?INVIG_NINE:["语文","数学","外语","物理","化学","生物","历史","政治","地理"];
+  const keep=[],cut=[];
+  list.forEach(n=>{const s=subjAll[teacherNormName(n)];(s!=null&&!nine.includes(s)?cut:keep).push(n);});
+  return {keep,cut};
+}
+
 function kbParseTeachersGrid(grid){
   let hRow=-1,cName=-1;
   for(let i=0;i<Math.min(grid.length,5);i++){
@@ -8135,9 +8144,13 @@ jwArrange.after=()=>{
       const cur=kbCur();if(!cur){toast("请先选择方案");return;}
       try{
         const grid=await kbReadGrid(file,["姓名"]);
-        cur.teachers=kbParseTeachersGrid(grid);
+        const raw=kbParseTeachersGrid(grid);
+        const {keep,cut}=kbFilterNine(raw);
+        if(!keep.length){toast("解析到 "+raw.length+" 人，但均为非高考科目老师，已全部过滤");return;}
+        const cur=kbCur();if(!cur){toast("请先选择方案");return;}
+        cur.teachers=keep;
         await putRec("arrangements",cur);
-        toast(`已导入 ${cur.teachers.length} 名监考教师`);
+        toast(`已导入 ${keep.length} 名监考教师${cut.length?`（自动移除非高考科目 ${cut.length} 人：${cut.join("、")}）`:""}`);
         render();
       }catch(err){toast("教师文件解析失败："+(err.message||err));}
       ev.target.value="";
@@ -8398,11 +8411,13 @@ ACTIONS.kbTeachersPaste=()=>{
     <div class="field"><textarea id="kbTeachersTxt" style="min-height:150px" placeholder="谭柳秀&#10;张徳民&#10;刘胤"></textarea></div>`,
     `<button class="btn" data-act="closeModal">取消</button><button class="btn primary" id="kbTeachersOk">导入</button>`);
   $("#kbTeachersOk").onclick=async()=>{
-    const list=kbParseTeachersPaste($("#kbTeachersTxt").value);
-    if(!list.length){toast("未识别到教师姓名");return;}
+    const raw=kbParseTeachersPaste($("#kbTeachersTxt").value);
+    if(!raw.length){toast("未识别到教师姓名");return;}
+    const {keep,cut}=kbFilterNine(raw);
+    if(!keep.length){toast("识别到 "+raw.length+" 人，但均为非高考科目老师，已全部过滤");return;}
     const cur=kbCur();if(!cur)return;
-    cur.teachers=list;await putRec("arrangements",cur);
-    closeModal();render();toast(`已导入 ${list.length} 名监考教师`);
+    cur.teachers=keep;await putRec("arrangements",cur);
+    closeModal();render();toast(`已导入 ${keep.length} 名监考教师${cut.length?`（自动移除非高考科目 ${cut.length} 人：${cut.join("、")}）`:""}`);
   };
 };
 ACTIONS.kbTeachersClear=async()=>{
@@ -12150,7 +12165,7 @@ ACTIONS.tmapSubjPrint=()=>{
    排定、换人、改日期全部落 invigilate 台账，随 年级.json 同步；导出严格套手工 xlsx 模板。 */
 const INVIG_NINE=["语文","数学","外语","物理","化学","生物","历史","政治","地理"];
 const INVIG_CLS=["1","2","3","4","5","6","7","8","9","10","11","12","13","14","15","16","17","18","19","20","21"];
-const INVIG_EXTRA_DEF=[{name:"赵洲",cls:"21",reason:"21班班主任·体育"}];
+const INVIG_EXTRA_DEF=[]; /* v227 用户定案：监考名单不出现非高考科目老师，不再预置体育班主任 */
 const INVIG_ROUND_DATES_DEF=[
   ["2026-09-20","2026-10-11","2026-10-18"],
   ["2026-10-25","2026-11-01"],
@@ -12205,16 +12220,20 @@ function invigSource(){
     byCls[c].add(n);(byT[n]=byT[n]||new Set()).add(c);subjOf[n]=s;
   });
   const extras=invigExtra(),exemptSet=new Set(invigExempt().map(x=>teacherNormName(x.name||x)));
+  /* v227 用户定案：所有考试监考名单不出现非高考科目老师——额外名单中已知非高考科（体音美/信息/通用/综合实践）教师一律不入池 */
+  const subjAll={};teachers.forEach(t=>{const n=teacherNormName(t.teacher);if(n&&!subjAll[n])subjAll[n]=tmapNormSubj(t.subject);});
+  const extrasSkipped=[];
   extras.forEach(x=>{
     const n=teacherNormName(x.name||""),c=tmapNormCls(x.cls);
     if(!n||exemptSet.has(n))return;
+    if(subjAll[n]&&!INVIG_NINE.includes(subjAll[n])){extrasSkipped.push({name:n,subj:subjAll[n]});return;}
     if(!INVIG_CLS.includes(c))return;
     byCls[c].add(n);(byT[n]=byT[n]||new Set()).add(c);
     if(!subjOf[n])subjOf[n]=x.reason||"额外监考";
   });
   const ageOf=invigAgeMap();
   const roster=Object.keys(byT).filter(n=>!exemptSet.has(n)).sort((a,b)=>natKey(a).localeCompare(natKey(b),"zh-CN"));
-  return {byCls,byT,subjOf,ageOf,exemptSet,extra:extras,roster};
+  return {byCls,byT,subjOf,ageOf,exemptSet,extra:extras,extraSkipped:extrasSkipped,roster};
 }
 /* 核心联合编排：支持整学期一次排定，也支持从台账累计次数继续排下一轮 */
 function invigPlan(opts){
@@ -12323,7 +12342,7 @@ function invigFinalPlan(opts){
 }
 function invigBanner(){
   const ex=invigExempt(),c=invigCfg(),ds=invigRoundDates();
-  return `<div class="notice blue"><b>周练监考口径：</b>学生坐本班教室，每轮 <b>21 个考室（1~21 班）</b>、每室 <b>1 位监考</b>；两周考完高考九科算<b>一轮</b>，一轮共用一份名单、<b>记 1 次监考</b>。本学期 <b>${ds.length} 轮</b>（轮数不固定，可增删）；放假时改该轮对应日期为<b>收假后当晚</b>，改日期不换人。监考池＝高考九科教师＋可配置额外名单（默认 21 班班主任赵洲·体育），<b>默认不排除任何人</b>。排定与换人均落台账并同步上云。</div>`;
+  return `<div class="notice blue"><b>周练监考口径：</b>学生坐本班教室，每轮 <b>21 个考室（1~21 班）</b>、每室 <b>1 位监考</b>；两周考完高考九科算<b>一轮</b>，一轮共用一份名单、<b>记 1 次监考</b>。本学期 <b>${ds.length} 轮</b>（轮数不固定，可增删）；放假时改该轮对应日期为<b>收假后当晚</b>，改日期不换人。监考池＝<b>高考九科任课教师</b>（体育、美术、音乐等非高考科目老师不进名单）＋自定义额外名单，<b>默认不排除任何人</b>。排定与换人均落台账并同步上云。</div>`;
 }
 function invigView(){
   const ro=visitorView&&visitorView(),cfg=invigCfg(),plan=invigFinalPlan(),st=plan.stats;
@@ -12397,26 +12416,31 @@ ACTIONS.invigSwapRound=(id,btn)=>{
     const cur=(row.teacher||"");
     const opts=cands.concat(cur&&!cands.includes(cur)?[cur]:[]);
     return `<tr><td style="text-align:center">${esc(row.cls)}班</td><td>${esc(row.subj||"—")}</td>
-      <td><select class="isrSel" data-c="${escA(row.cls)}" style="width:100%;max-width:220px">
-        ${opts.map(n=>`<option value="${escA(n)}"${n===cur?" selected":""}>${esc(n)}</option>`).join("")}
-      </select></td></tr>`;
+      <td><input class="isrSel" data-c="${escA(row.cls)}" list="invigDl" value="${escA(cur)}" placeholder="输入姓名搜索（如输入「谢」）" style="width:100%;max-width:220px" autocomplete="off"></td></tr>`;
   }).join("");
+  const dlOpts=opts=>opts.map(n=>`<option value="${escA(n)}">${escA(n)}${src.subjOf[n]?" · "+escA(src.subjOf[n]):""}${src.ageOf[n]?" · "+escA(src.ageOf[n])+"岁":""}</option>`).join("");
   openModal("第 "+r+" 轮换人（"+invigDateLabel(invigRoundDates()[r-1])+"）",
-    `<div class="notice blue">逐室调整本轮监考教师，<b>只改第 ${r} 轮</b>，不影响其余轮次；保存后直接更新监考台账，导出与教师卡片同步生效。</div>
+    `<div class="notice" style="background:#fef2f2;border:1px solid #ef4444;color:#b91c1c"><b>⚠️ 强提示：本轮已排定并写入监考台账（记 1 次监考）。</b>修改将立即同步到教师卡「本学期监考次数」、监考总览与期末导出表，请仔细核对后再保存。</div>
+     <div class="notice blue" style="margin-top:6px">逐室调整本轮监考教师，<b>只改第 ${r} 轮</b>，不影响其余轮次。下方输入框支持搜索联想：输入「谢」会提示所有姓谢的老师（含学科·年龄），点击自动填入。</div>
+     <datalist id="invigDl">${dlOpts(opts)}</datalist>
      <div style="max-height:400px;overflow:auto"><table class="tb"><thead><tr><th>考室</th><th>学科</th><th>监考教师</th></tr></thead><tbody>${rows}</tbody></table></div>`,
     `<button class="btn" data-act="closeModal">取消</button><button class="btn primary" id="isrSave">💾 保存本轮换人</button>`);
   $("#isrSave").onclick=async()=>{
     if(typeof termWritable==="function"&&!termWritable())return;
-    let n=0;
+    const allow=new Set(opts);let n=0;const changes=[];
     for(const sel of [...document.querySelectorAll("#modalBox .isrSel")]){
-      const c=sel.dataset.c,name=sel.value;
+      const c=sel.dataset.c,name=(sel.value||"").trim();
       const rec=recs.find(x=>String(x.cls)===c);
       if(!rec||!name||name===rec.teachers)continue;
-      const old=rec.teachers||"";
-      await putRec("invigilate",Object.assign({},rec,{teachers:name,note:"换人："+old+"→"+name}));
-      n++;
+      if(!allow.has(name)){toast("「"+name+"」不在监考名单中（仅高考九科教师），请重新选择");return;}
+      changes.push({rec,name,old:rec.teachers||""});n++;
     }
-    closeModal();State.invigRound=r;render();toast(n?"已更新 "+n+" 个考室（台账已同步）":"未作改动");
+    if(!n){closeModal();toast("未作改动");return;}
+    if(!confirm("⚠️ 确认修改第 "+r+" 轮 "+n+" 个考室的监考教师？\n\n此操作立即写入监考台账，并同步教师卡监考次数、监考总览与期末导出表。"))return;
+    for(const ch of changes){
+      await putRec("invigilate",Object.assign({},ch.rec,{teachers:ch.name,note:"换人："+ch.old+"→"+ch.name}));
+    }
+    closeModal();State.invigRound=r;render();toast("已更新 "+n+" 个考室（台账已同步）");
   };
 };
 /* 轮次日期清单：改某一次周练时间、增删轮内日期、增删轮次 */
@@ -12457,6 +12481,9 @@ ACTIONS.invigDatesModal=(id,btn)=>{
     if(typeof termWritable==="function"&&!termWritable())return;
     const out=[...document.querySelectorAll("#modalBox .idRow")].map(r=>[...r.querySelectorAll(".idD")].map(x=>x.value).filter(Boolean));
     if(!out.length)return toast("至少保留一轮");
+    /* v227 强提示：已排定轮次的日期/编号将连带更新台账 */
+    const scheduled=invigWeekLedger().length;
+    if(scheduled&&!confirm("⚠️ 当前已有 "+scheduled+" 条周练监考台账记录（已排定）。\n\n保存日期清单将同步更新这些轮次的日期与轮次编号（改日期不换人），并同步监考总览与导出表。确认保存？"))return;
     await saveMeta("invigCfg",Object.assign({},invigCfg(),{roundDates:out,rounds:out.length}));
     /* 同步已排定台账中的日期与轮次编号 */
     const old=invigWeekLedger();
@@ -12506,8 +12533,8 @@ ACTIONS.invigExemptModal=()=>{
   };
 };
 ACTIONS.invigExtraModal=()=>{
-  const list=invigExtra();
-  openModal("可配置额外监考教师",`<div class="notice blue">默认仅预置「赵洲 · 21班班主任·体育」——他是唯一非九科班主任，需参加监考。可增删；额外教师归属班用于本班优先，仍参与年龄权重与全员轮转。若已在「不监考例外」中勾选则不进池。</div>
+  const list=invigExtra(),src=(typeof invigSource==="function")?invigSource():{extraSkipped:[]};
+  openModal("可配置额外监考教师",`<div class="notice blue">监考池默认只有<b>高考九科任课教师</b>（v227 起体育、美术、音乐等非高考科目老师一律不进监考名单，额外名单中登记也不入池）。确有科目为九科、但未在任课表中的教师可在此登记；归属班用于本班优先，仍参与年龄权重与全员轮转。若已在「不监考例外」中勾选则不进池。${src.extraSkipped&&src.extraSkipped.length?`<br><b style="color:#b45309">已按规则不入池：${src.extraSkipped.map(x=>esc(x.name)+"（"+esc(x.subj)+"）").join("、")}</b>`:""}</div>
     <div id="invExtraRows">${list.map((x,i)=>`<div class="frow" style="margin-bottom:6px"><div class="field" style="flex:1"><label>姓名</label><input class="ieN" value="${escA(x.name||"")}"></div>
       <div class="field" style="width:90px"><label>归属班</label><input class="ieC" value="${escA(x.cls||"")}" placeholder="如 21"></div>
       <div class="field" style="flex:1"><label>说明</label><input class="ieR" value="${escA(x.reason||"")}"></div>
@@ -12535,14 +12562,17 @@ ACTIONS.invigSwap=(id,btn)=>{
   const rec=invigWeekLedger().find(x=>Number(x.round)===r&&String(x.cls)===c);
   if(!row)return;
   const src=plan.src,cands=src.roster.filter(n=>!src.exemptSet.has(n)).sort((a,b)=>natKey(a).localeCompare(natKey(b),"zh-CN"));
-  openModal("调整 "+c+"班 第"+r+"轮监考",`<div class="notice blue">当前：<b>${esc(row.teacher||"—")}</b>（${esc(row.subj||"—")}）。仅改这一轮这一个考室，不影响其余轮次；保存后<b>直接更新监考台账</b>，导出与教师卡片次数同步生效${rec?"":"。本轮尚未排定，请先点「排定」按钮"}</div>
-    <div class="frow"><div class="field"><label>选择监考教师</label><select id="invSwapSel"><option value="">（选择教师）</option>${cands.map(n=>`<option value="${escA(n)}"${n===row.teacher?" selected":""}>${esc(n)} · ${esc(src.subjOf[n]||"")}${src.ageOf[n]?" · "+esc(src.ageOf[n])+"岁":""}</option>`).join("")}</select></div></div>`,
+  openModal("调整 "+c+"班 第"+r+"轮监考",`${rec?`<div class="notice" style="background:#fef2f2;border:1px solid #ef4444;color:#b91c1c"><b>⚠️ 强提示：本轮已排定并写入监考台账。</b>换人将立即同步教师卡监考次数、监考总览与期末导出表。</div>`:""}
+    <div class="notice blue">当前：<b>${esc(row.teacher||"—")}</b>（${esc(row.subj||"—")}）。仅改这一轮这一个考室，不影响其余轮次${rec?"":"。本轮尚未排定，请先点「排定」按钮"}</div>
+    <div class="frow"><div class="field"><label>监考教师（支持搜索联想，如输入「谢」）</label><input id="invSwapSel" list="invSwapDl" value="${escA(row.teacher||"")}" placeholder="输入姓名搜索" autocomplete="off"><datalist id="invSwapDl">${cands.map(n=>`<option value="${escA(n)}">${escA(n)} · ${escA(src.subjOf[n]||"")}${src.ageOf[n]?" · "+escA(src.ageOf[n])+"岁":""}</option>`).join("")}</datalist></div></div>`,
     `<button class="btn" data-act="closeModal">取消</button><button class="btn primary" id="invSwapDo">💾 保存换人（同步台账）</button>`);
   $("#invSwapDo").onclick=async()=>{
-    const n=$("#invSwapSel").value;if(!n)return toast("请选择监考教师");
+    const n=($("#invSwapSel").value||"").trim();if(!n)return toast("请选择监考教师");
+    if(!cands.includes(n))return toast("「"+n+"」不在监考名单中（仅高考九科教师），请重新选择");
     if(typeof termWritable==="function"&&!termWritable())return;
     if(!rec)return toast("本轮尚未排定，请先排定后再换人");
     const old=rec.teachers||"";
+    if(!confirm("⚠️ 确认把 "+c+"班 第"+r+"轮监考从「"+old+"」换为「"+n+"」？\n\n此操作立即写入监考台账并同步教师卡监考次数。"))return;
     await putRec("invigilate",Object.assign({},rec,{teachers:n,note:n===old?"":"换人："+old+"→"+n}));
     closeModal();render();toast("已改为 "+n+"（台账已同步）");
   };
