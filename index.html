@@ -426,7 +426,7 @@ break;case"<bookViews":;case"<bookViews>":;case"</bookViews>":break;case"<workbo
 window.ensurePptx=()=>new Promise((res,rej)=>{if(window.PptxGenJS)return res();const s=document.createElement("script");s.src="pptxgen.bundle.js";s.onload=()=>window.PptxGenJS?res():rej(new Error("组件异常"));s.onerror=()=>rej(new Error("未找到 pptxgen.bundle.js（PPT 组件需与页面同目录）"));document.head.appendChild(s);});</script>
 <script>
 "use strict";
-window.APP_VERSION="v224";
+window.APP_VERSION="v225";
 "use strict";
 /* ================= 工具 ================= */
 /* 版本号：由 build.py 注入 window.APP_VERSION，显示在顶栏标题下方 */
@@ -12828,7 +12828,7 @@ function invigStatView(){
     <td style="text-align:left;font-size:11.5px">${esc(r.detail||"—")}</td></tr>`).join("");
   const tname=typeof termNow==="function"?termNow():"";
   return `<div class="card"><h3>📊 期末监考总览 · 一表清<span class="sub">${esc(tname)} · 本周练一轮记 1 次 · 大型考试一场记 1 次</span><span class="spacer"></span>
-    ${ro?"":`<button class="btn primary" data-act="invigExportFinal">📥 一键导出监考表与一表清</button>`}</h3>
+    ${ro?"":`<button class="btn" data-act="invigExamCommit" title="粘贴监考安排文本，把已考完的大型考试补录进台账（不依赖考场编排）">＋ 大考监考入账</button><button class="btn primary" data-act="invigExportFinal">📥 一键导出监考表与一表清</button>`}</h3>
     <div class="notice blue">默认收束到当前学期 <b>${esc(tname)}</b>，学期切换可在「设置 → 学期」操作。统计口径：周练按<b>轮</b>去重、大型考试按<b>场</b>去重，一室多人按姓名拆分；换人与月考入账后自动刷新，教师信息卡片同步显示「监考 N 次（周练 X · 大考 Y）」。</div>
     <div class="frow" style="gap:10px;flex-wrap:wrap;margin-bottom:10px">
       <div class="field" style="width:150px"><label>起始日期</label><input type="date" id="stFrom" value="${escA(State.invigStatFrom||"")}"></div>
@@ -12856,6 +12856,73 @@ ACTIONS.invigStatFilter=()=>{
   render();
 };
 ACTIONS.invigStatReset=()=>{State.invigStatFrom="";State.invigStatTo="";State.invigStatKind="";render();};
+/* ===== v225 大考监考补录入账：粘贴监考安排文本 → 台账（不依赖考场编排） =====
+   口径：一场考试（考试名|日期）记 1 次，batch=exam|date，重复入账覆盖旧记录；
+   与考场编排「写入监考台账」汇进同一本台账，教师卡与一表清自动刷新。 */
+function invigExamParse(text){
+  const rows=[],bad=[];
+  String(text||"").split(/\r?\n/).forEach(raw=>{
+    const line=String(raw||"").replace(/^[\s　]+|[\s　]+$/g,"");
+    if(!line)return;
+    let s=line.replace(/^\s*\d+\s*[.、．)]\s*/,"").replace(/^[①②③④⑤⑥⑦⑧⑨⑩⑪⑫]\s*/,"");
+    let room="",names="";
+    const m=s.match(/^(.+?)(?:[:：]\s*监?考?人?员?[:：]?|\t|\s+)(.+)$/);
+    if(m&&invigTeacherNames(m[2]).length){room=m[1].trim();names=m[2].trim();}
+    else if(invigTeacherNames(s).length){room="";names=s;} /* 整行只有教师名：考室自动编号 */
+    else {bad.push(line);return;}
+    room=room.replace(/监?考(人员|教师|老师)?[:：]?$/,"").replace(/[（(]监考[)）]$/,"").trim();
+    const list=invigTeacherNames(names);
+    if(!list.length){bad.push(line);return;}
+    rows.push({room:room||"考室"+(rows.length+1),names:list});
+  });
+  return {rows,bad};
+}
+ACTIONS.invigExamCommit=()=>{
+  if(typeof termWritable==="function"&&!termWritable())return toast("📖 学期已封存，请先解封再补录");
+  const d=typeof examDocxLast==="function"?examDocxLast():{};
+  openModal("＋ 大考监考入账（补录）",`<div class="notice blue">把已考完的大型考试监考安排<b>粘贴</b>进来（每行一个考室：考室名＋教师名，顿号/逗号/空格分隔多人；整行只有教师名也可自动编号考室）。以手动填写的<b>考试名称与日期</b>为准，<b>一场记 1 次</b>；同一场重复入账覆盖旧记录。教师卡与「监考总览」立即刷新。</div>
+    <div class="frow"><div class="field" style="flex:1"><label>考试名称</label><input id="keExam" value="${escA(d.exam||"学情调研")}"></div>
+      <div class="field" style="width:170px"><label>考试日期（该场日期）</label><input type="date" id="keDate" value="${escA(d.date||"")}"></div></div>
+    <div class="field" style="margin-top:8px"><label>监考安排（粘贴，每行一个考室）</label>
+      <textarea id="keText" rows="8" placeholder="第1考室 张三、李四&#10;第2考室（实验楼101） 王五&#10;张六、赵七" style="width:100%;font-size:12.5px;line-height:1.6"></textarea></div>
+    <div id="kePreview" class="notice" style="margin-top:8px">粘贴后自动解析预览。</div>`,
+    `<button class="btn" data-act="closeModal">取消</button><button class="btn primary" id="keDo">⬆️ 确认入账</button>`);
+  const ta=$("#keText"),pv=$("#kePreview");
+  const parseNow=()=>{
+    const r=invigExamParse(ta.value);
+    if(!ta.value.trim()){pv.innerHTML=`<span class="muted">粘贴后自动解析预览。</span>`;return r;}
+    const all=[...new Set(r.rows.flatMap(p=>p.names))],cnt=r.rows.reduce((a,p)=>a+p.names.length,0);
+    /* 名册外姓名警告：教师主档 ∪ 任课表教师 */
+    const roster=new Set();
+    (State.data.teachers||[]).forEach(t=>{const n=teacherNormName(t.teacher);if(n)roster.add(n);});
+    if(typeof tprofRows==="function")tprofRows().forEach(t=>{const n=teacherNormName(t.name);if(n)roster.add(n);});
+    const unknown=all.filter(n=>!roster.has(n));
+    pv.innerHTML=`<div>识别 <b>${r.rows.length}</b> 个考室 · <b>${cnt}</b> 人次 · ${all.length} 位教师${r.bad.length?` · <span style="color:#b45309">⚠ ${r.bad.length} 行无法解析</span>`:""}${unknown.length?` · <span style="color:#b45309">⚠ 名册外姓名：${esc(unknown.join("、"))}</span>`:""}</div>
+      ${r.bad.length?`<div style="margin-top:4px;font-size:11.5px;color:#b45309">无法解析：${esc(r.bad.join(" ／ "))}</div>`:""}
+      <div style="margin-top:6px;font-size:11.5px;color:var(--muted,#64748b);max-height:120px;overflow:auto">${r.rows.map(p=>esc(p.room)+"："+esc(p.names.join("、"))).join("；")}</div>`;
+    return r;
+  };
+  let last=null;ta.oninput=()=>{last=parseNow();};
+  $("#keDo").onclick=async()=>{
+    const r=last||parseNow();
+    if(!r.rows.length)return toast("没有可入账的考室记录，请检查粘贴内容");
+    const exam=($("#keExam")||{}).value.trim()||"大型考试",date=($("#keDate")||{}).value||"";
+    if(!date)return toast("请填写考试日期");
+    const btn=$("#keDo");if(btn.dataset.busy)return toast("正在写入，请稍候…");btn.dataset.busy="1";btn.textContent="写入中…";
+    try{
+      const batch=exam+"|"+date,term=typeof termNow==="function"?termNow():"";
+      const old=(State.data.invigilate||[]).filter(x=>x.kind===INVIG_KIND_EXAM&&x.batch===batch);
+      for(const x of old)await delRec("invigilate",x.id);
+      let n=0;
+      for(const p of r.rows)for(const name of p.names){
+        await putRec("invigilate",{id:uid(),date,session:"大型考试值守",exam,place:p.room,teachers:name,cls:p.room,round:"",kind:INVIG_KIND_EXAM,role:"",batch,term,note:""});
+        n++;
+      }
+      if(typeof saveMeta==="function"&&typeof examDocxLast==="function")await saveMeta("examDocxLast",Object.assign({},examDocxLast(),{exam,date}));
+      closeModal();toast("已入账「"+exam+"」："+r.rows.length+" 考室 "+n+" 人次（一场记 1 次），教师卡已刷新");render();
+    }finally{btn.dataset.busy="";btn.textContent="⬆️ 确认入账";}
+  };
+};
 ACTIONS.invigExportFinal=()=>{
   const rows=invigStatRows(),aoa=[["序号","教师","任教学科","年龄","周练次数","大型考试次数","合计","明细（轮次/考试）"]];
   rows.forEach(r=>aoa.push([r.i,r.name,r.subj,r.age,r.weekly,r.exam,r.total,r.detail]));
