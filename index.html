@@ -12861,17 +12861,19 @@ ACTIONS.invigStatReset=()=>{State.invigStatFrom="";State.invigStatTo="";State.in
    与考场编排「写入监考台账」汇进同一本台账，教师卡与一表清自动刷新。 */
 function invigExamParse(text){
   const rows=[],bad=[];
+  /* 姓名合理性：纯中文（含·，少数民族名）1-8 字；过滤乱码/编号/英文等非姓名 token */
+  const isName=t=>/^[\u4e00-\u9fa5][\u4e00-\u9fa5·]{0,7}$/.test(t);
   String(text||"").split(/\r?\n/).forEach(raw=>{
     const line=String(raw||"").replace(/^[\s　]+|[\s　]+$/g,"");
     if(!line)return;
     let s=line.replace(/^\s*\d+\s*[.、．)]\s*/,"").replace(/^[①②③④⑤⑥⑦⑧⑨⑩⑪⑫]\s*/,"");
     let room="",names="";
     const m=s.match(/^(.+?)(?:[:：]\s*监?考?人?员?[:：]?|\t|\s+)(.+)$/);
-    if(m&&invigTeacherNames(m[2]).length){room=m[1].trim();names=m[2].trim();}
-    else if(invigTeacherNames(s).length){room="";names=s;} /* 整行只有教师名：考室自动编号 */
+    if(m&&invigTeacherNames(m[2]).filter(isName).length){room=m[1].trim();names=m[2].trim();}
+    else if(invigTeacherNames(s).filter(isName).length){room="";names=s;} /* 整行只有教师名：考室自动编号 */
     else {bad.push(line);return;}
     room=room.replace(/监?考(人员|教师|老师)?[:：]?$/,"").replace(/[（(]监考[)）]$/,"").trim();
-    const list=invigTeacherNames(names);
+    const list=invigTeacherNames(names).filter(isName);
     if(!list.length){bad.push(line);return;}
     rows.push({room:room||"考室"+(rows.length+1),names:list});
   });
