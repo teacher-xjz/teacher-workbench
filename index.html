@@ -12277,9 +12277,9 @@ function invigTplBlob(){
   };
   const setCell=(ref,name)=>{
     const idx=sstIdx(name);
-    const re=new RegExp('(<c r="'+ref+'"[^>]*?)(?:/>|>[\\s\\S]*?</c>)');
-    return xml.replace(re,(m,head)=>{
-      const h=head.replace(/\s*\/$/,"").replace(/\s+t="[^"]*"/g,"");
+    const re=new RegExp('<c r="'+ref+'"[^>]*\\/>|<c r="'+ref+'"[^>]*>[\\s\\S]*?<\\/c>');
+    return xml.replace(re,m=>{
+      const h=m.match(/^<c r="[^"]+"[^>]*>/)[0].replace(/>$/,"").replace(/\s*\/$/,"").replace(/\s+t="[^"]*"/g,"");
       return h+' t="s"><v>'+idx+"</v></c>";
     });
   };
@@ -12290,7 +12290,7 @@ function invigTplBlob(){
     const r1=k<=4?2:28,r2=k<=4?26:53;
     for(let r=r1;r<=r2;r++)for(let j=0;j<6;j++)drop.add(L[ci+j]+r);
   }
-  if(drop.size)xml=xml.replace(/<c r="([A-Z]+\d+)"[^>]*(?:\/>|>[\s\S]*?<\/c>)/g,(m,ref)=>drop.has(ref)?"":m);
+  if(drop.size)xml=xml.replace(/<c r="([A-Z]+\d+)"[^>]*\/>|<c r="([A-Z]+\d+)"[^>]*>[\s\S]*?<\/c>/g,(m,a,b)=>drop.has(a||b)?"":m);
   /* 第七轮已排定教师：标题由红字样式 s=126 改为黑字 s=122 */
   if(N>=7)xml=xml.replace(/(<c r="M28" s=")126(")/,(_,a,b)=>a+"122"+b);
   /* 按当前编排填充 1~N 轮（左右双栏同源，与手工模板一致） */
