@@ -12968,6 +12968,10 @@ function examDocxLast(){return Object.assign({},EXAM_DOCX_DEF,metaGet("examDocxL
 function examParaText(p){return [...p.matchAll(/<w:t(?:\s[^>]*)?>([\s\S]*?)<\/w:t>/g)].map(m=>m[1]).join("");}
 function examSetParaOneText(p,text){
   let first=true;
+  if(!/<w:t(\s[^>]*)?>[\s\S]*?<\/w:t>/.test(p)){
+    const rp=p.match(/<w:pPr>[\s\S]*?(<w:rPr>[\s\S]*?<\/w:rPr>)[\s\S]*?<\/w:pPr>/);
+    return p.replace(/<\/w:p>$/,"<w:r>"+(rp?rp[1]:"")+'<w:t xml:space="preserve">'+invigXmlEsc(text)+"</w:t></w:r></w:p>");
+  }
   return p.replace(/<w:t(\s[^>]*)?>[\s\S]*?<\/w:t>/g,(_,a)=>{
     if(first){first=false;return "<w:t"+(a||"")+">"+invigXmlEsc(text)+"</w:t>";}
     return "<w:t"+(a||"")+"></w:t>";
@@ -12978,7 +12982,13 @@ function examReplaceCellParas(cell,lines){
   if(!m)return cell;
   const paras=[...m[2].matchAll(/<w:p\b[\s\S]*?<\/w:p>/g)].map(x=>x[0]);
   if(!paras.length)return cell;
-  return m[1]+lines.map((line,i)=>examSetParaOneText(paras[Math.min(i,paras.length-1)],line)).join("")+m[3];
+  const n=Math.max(paras.length,lines.length);
+  let body="";
+  for(let i=0;i<n;i++){
+    const p=paras[Math.min(i,paras.length-1)];
+    body+=examSetParaOneText(p,i<lines.length?String(lines[i]):"");
+  }
+  return m[1]+body+m[3];
 }
 function examSetTableRows(tblXml,rows){
   const trs=[...tblXml.matchAll(/<w:tr\b[\s\S]*?<\/w:tr>/g)].map(x=>x[0]);
