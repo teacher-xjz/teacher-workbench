@@ -12412,9 +12412,10 @@ ACTIONS.invigSwapRound=(id,btn)=>{
   if(!g)return toast("第 "+r+" 轮不存在");
   if(!recs.length)return toast("第 "+r+" 轮尚未排定，请先点「排定」按钮");
   const cands=src.roster.filter(n=>!src.exemptSet.has(n)).sort((a,b)=>natKey(a).localeCompare(natKey(b),"zh-CN"));
+  const opts=cands.slice();
   const rows=g.rows.map(row=>{
     const cur=(row.teacher||"");
-    const opts=cands.concat(cur&&!cands.includes(cur)?[cur]:[]);
+    if(cur&&!opts.includes(cur))opts.push(cur);
     return `<tr><td style="text-align:center">${esc(row.cls)}班</td><td>${esc(row.subj||"—")}</td>
       <td><input class="isrSel" data-c="${escA(row.cls)}" list="invigDl" value="${escA(cur)}" placeholder="输入姓名搜索（如输入「谢」）" style="width:100%;max-width:220px" autocomplete="off"></td></tr>`;
   }).join("");
