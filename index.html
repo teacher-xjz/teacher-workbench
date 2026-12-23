@@ -6870,14 +6870,14 @@ function jwTmap(){
     ${ro?"":`<div style="margin-top:10px;display:flex;align-items:center;gap:10px;flex-wrap:wrap"><button class="btn primary" data-act="crudAdd" data-store="teachers">➕ 手动增加教师</button><span class="muted">共 ${all.length} 条任课 · ${clss.length} 个班 · ${new Set(all.map(t=>tmapNormName(t.teacher))).size} 位教师${rows.length!==all.length?`（当前筛选 ${rows.length} 条）`:""}</span></div>`}</div>`;
 }
 /* 教师档案卡「📋 任课表」：带姓名定位到按班看，改一处同步全局 */
-ACTIONS.tmapFromProf=(btn)=>{
+ACTIONS.tmapFromProf=(id,btn)=>{
   State.q_teachers=String(btn.dataset.name||"").trim();
   State.tmapCls="";State.tmapSubj="";State.tmapView="cls";
   go("jw","tmap");
 };
-ACTIONS.tmapView=(btn)=>{State.tmapView=btn.dataset.v||"cls";renderKeep();};
-ACTIONS.tmapViewCls=(btn)=>{State.tmapCls=String(btn.dataset.cls||"");State.tmapView="cls";renderKeep();};
-ACTIONS.tmapProf=(btn)=>{
+ACTIONS.tmapView=(id,btn)=>{State.tmapView=btn.dataset.v||"cls";renderKeep();};
+ACTIONS.tmapViewCls=(id,btn)=>{State.tmapCls=String(btn.dataset.cls||"");State.tmapView="cls";renderKeep();};
+ACTIONS.tmapProf=(id,btn)=>{
   const name=String(btn.dataset.name||"").trim();if(!name)return;
   const nn=tmapNormName(name),list=tprofRows();
   const t=list.find(x=>tmapNormName(x.name)===nn)||list.find(x=>String(x.name||"").includes(name));
@@ -6885,7 +6885,7 @@ ACTIONS.tmapProf=(btn)=>{
   go("jw","tprofile");ACTIONS.tprofPick(tprofKeyOf(t));
 };
 /* 班卡编辑：一个弹窗改完本班全部科目＋唯一班主任，写回同一张 teachers 表 */
-ACTIONS.tmapEditCls=(btn)=>{
+ACTIONS.tmapEditCls=(id,btn)=>{
   const cls=tmapNormCls(btn.dataset.cls);if(!cls)return;
   const list=(State.data.teachers||[]).filter(t=>tmapNormCls(t.cls)===cls).sort((a,b)=>tmapSubjCmp(a.subject,b.subject));
   const head=tmapHeadNameOf(cls,State.data.teachers);
