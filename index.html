@@ -12866,7 +12866,8 @@ function invigExamParse(text){
   String(text||"").split(/\r?\n/).forEach(raw=>{
     const line=String(raw||"").replace(/^[\s　]+|[\s　]+$/g,"");
     if(!line)return;
-    let s=line.replace(/^\s*\d+\s*[.、．)]\s*/,"").replace(/^[①②③④⑤⑥⑦⑧⑨⑩⑪⑫]\s*/,"");
+    let s=line.replace(/^\s*\d+\s*[.、．)]\s*/,"").replace(/^[①②③④⑤⑥⑦⑧⑨⑩⑪⑫]\s*/,"")
+      .replace(/监?考(人员|教师|老师|人)?[:：]/g,"\t"); /* 「监考：」「监考人员：」引导词→分隔符 */
     let room="",names="";
     const m=s.match(/^(.+?)(?:[:：]\s*监?考?人?员?[:：]?|\t|\s+)(.+)$/);
     if(m&&invigTeacherNames(m[2]).filter(isName).length){room=m[1].trim();names=m[2].trim();}
