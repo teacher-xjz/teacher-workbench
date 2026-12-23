@@ -426,7 +426,7 @@ break;case"<bookViews":;case"<bookViews>":;case"</bookViews>":break;case"<workbo
 window.ensurePptx=()=>new Promise((res,rej)=>{if(window.PptxGenJS)return res();const s=document.createElement("script");s.src="pptxgen.bundle.js";s.onload=()=>window.PptxGenJS?res():rej(new Error("组件异常"));s.onerror=()=>rej(new Error("未找到 pptxgen.bundle.js（PPT 组件需与页面同目录）"));document.head.appendChild(s);});</script>
 <script>
 "use strict";
-window.APP_VERSION="v215";
+window.APP_VERSION="v216";
 "use strict";
 /* ================= 工具 ================= */
 /* 版本号：由 build.py 注入 window.APP_VERSION，显示在顶栏标题下方 */
@@ -4522,7 +4522,7 @@ const GR_TABS=[["mysched","个人课表"],["todos","待办事项"],["notes","随
 function renderGr(){
   const sub=State.sub.gr||"mysched";
   return `<div class="subtabs">${GR_TABS.map(t=>`<div class="stab${sub===t[0]?" active":""}" data-sub="${t[0]}">${t[1]}</div>`).join("")}</div>`+({
-    mysched:()=>`<div class="card"><h3>👤 我的课表<span class="sub">含"语文"的格子自动标蓝 · 只显示自己的课</span><span class="spacer"></span><button class="btn" data-act="schedPrint" data-mode="mine">🖨 打印个人课表</button><button class="btn" data-act="schedSyncMine">🔄 从班级课表同步</button></h3>${schedTable("mySched",{highlight:true,markW:true})}</div>`,
+    mysched:()=>`<div class="card"><h3>👤 我的课表<span class="sub">含"语文"的格子自动标蓝 · 只显示自己的课</span><span class="spacer"></span><button class="btn" data-act="schedPrint" data-mode="mine">🖨 打印个人课表</button><button class="btn" data-act="schedPrintPick">👤 制作教师个人课表</button><button class="btn" data-act="schedSyncMine">🔄 从班级课表同步</button></h3>${schedTable("mySched",{highlight:true,markW:true})}</div>`,
     todos:()=>todosView(),
     notes:()=>notesView(),
     events:()=>crudView("events",CRUDCFG.events),
@@ -6867,11 +6867,11 @@ function jwTmap(){
     ?crudBody("teachers",Object.assign({},CRUDCFG.teachers,{sort:(a,b)=>tmapClsCmp(a.cls,b.cls)||tmapSubjCmp(a.subject,b.subject)||natKey(a.teacher).localeCompare(natKey(b.teacher),"zh-CN")}),String(State.q_teachers||""),{rows:rows})
     :tmapClsCards(rows);
   return `<div class="card"><h3>👩‍🏫 班级任课教师对照表<span class="sub">唯一权威源 · 改一处同步教师档案 / 成绩对比 / 数据包</span><span class="spacer"></span>
-    ${ro?"":`<button class="btn${tmapNonMissing().length?" primary":""}" data-act="tmapFillNon" title="按课时统计与班主任补齐 6 门非高考科目（幂等，不覆盖已有任课）">${tmapNonMissing().length?"➕ 补齐非高考科目":"✓ 非高考科目已齐"}</button>
+    ${ro?"":`<button class="btn" data-act="schedPrintPick">👤 教师个人课表</button>
+    <button class="btn${tmapNonMissing().length?" primary":""}" data-act="tmapFillNon" title="按课时统计与班主任补齐 6 门非高考科目（幂等，不覆盖已有任课）">${tmapNonMissing().length?"➕ 补齐非高考科目":"✓ 非高考科目已齐"}</button>
     <button class="btn" data-act="tmapSync" title="立即从云端合并最新任课数据">🔄 刷新任课</button>
     <button class="btn" data-act="tmapSubjPrint">🖨 打印科目任课表</button>
     <button class="btn" data-act="tmapCheck">🔍 一致性体检</button>
-    <button class="btn" data-act="headSetup">👨‍👩‍👧 班主任设置</button>
     <button class="btn" data-act="teachersDedupe">🧹 一键去重</button>
     <a href="javascript:void(0)" data-go="set" data-sub="upload" style="font-size:12px;color:var(--blue)">📋 批量粘贴导入 →</a>`}</h3>
     <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:8px 10px;margin-bottom:10px;background:var(--card2,#f8fafc);border:0.5px solid var(--line,#e2e8f0);border-radius:8px">
@@ -11713,6 +11713,32 @@ document.addEventListener("change",e=>{
    黑白宋体、细实线网格、课程格「科目／教师」两行居中、休息行整行合并、周一至周五、A4 纵向一页。
    涵盖：个人课表 / 班级课表 / 某科目全年级任课分配一页表。周末课表暂不纳入。 */
 const PRNT_DAYS=["周一","周二","周三","周四","周五"];
+const PRNT_DAYS_CN=["星期一","星期二","星期三","星期四","星期五"];
+/* v216 严格照「高2025级15班课程表.xlsx」逐行制版：23 行 = 标题 + 星期 + 21 个时段行，
+   其中 8 处休息行（桌面操/课间操/眼保健操/午间休息/阳光体育/读报时间）A 列时间、B:F 整行合并。 */
+const PRNT_TPL=[
+  {k:"p01",t:"晨会、早读",time:"7:10—7:40",type:"class"},
+  {k:"p02",t:"上午第一节",time:"8:00—8:40",type:"class"},
+  {k:"p03",t:"桌面操",time:"8:40—8:50",type:"break"},
+  {k:"p04",t:"上午第二节",time:"8:50—9:30",type:"class"},
+  {k:"p05",t:"课  间  操",time:"9:30—10:00",type:"break"},
+  {k:"p06",t:"上午第三节",time:"10:00—10:40",type:"class"},
+  {k:"p07",t:"眼  保  健  操",time:"10:40—10:50",type:"break"},
+  {k:"p08",t:"上午第四节",time:"10:50—11:30",type:"class"},
+  {k:"p09",t:"上午第五节",time:"11:40—12:15",type:"class"},
+  {k:"p10",t:"午  间  休  息",time:"12:15-14:10",type:"break"},
+  {k:"p11",t:"阳  光  体  育",time:"14:10-14:40",type:"break"},
+  {k:"p12",t:"下午第一节",time:"14:40—15:20",type:"class"},
+  {k:"p13",t:"桌面操",time:"15:20—15:30",type:"break"},
+  {k:"p14",t:"下午第二节",time:"15:30—16:10",type:"class"},
+  {k:"p15",t:"眼  保  健  操",time:"16:10-16:20",type:"break"},
+  {k:"p16",t:"下午第三节",time:"16:20—17:00",type:"class"},
+  {k:"p17",t:"下午第四节",time:"17:10—17:50",type:"class"},
+  {k:"p18",t:"读  报  时  间",time:"18:50-19:20",type:"break"},
+  {k:"p19",t:"晚自修1",time:"19:20—20:00",type:"class"},
+  {k:"p20",t:"晚自修2",time:"20:10—21:50",type:"class"},
+  {k:"p21",t:"晚自修3",time:"21:00—21:40",type:"class"},
+];
 function schedPrintCss(){
   return `<style>
   #printSheet{display:none}
@@ -11723,8 +11749,9 @@ function schedPrintCss(){
     #printSheet table.ps{width:100%;border-collapse:collapse;table-layout:fixed;font-size:10pt;color:#000}
     #printSheet table.ps th,#printSheet table.ps td{border:0.6px solid #000;padding:3px 4px;text-align:center;vertical-align:middle;word-break:break-all}
     #printSheet table.ps th{font-weight:700;background:#fff}
-    #printSheet table.ps td.psperiod{width:96px;font-size:9.5pt;line-height:1.25}
-    #printSheet table.ps td.psbreak{text-align:center;font-size:9.5pt;letter-spacing:1px;padding:2px}
+    #printSheet table.ps td.psperiod{width:104px;font-size:9.5pt;line-height:1.25}
+    #printSheet table.ps td.psrtime{width:104px;font-size:9.5pt;line-height:1.25}
+    #printSheet table.ps td.psbreak{text-align:center;font-size:10pt;letter-spacing:2px;padding:2px}
     #printSheet table.ps td.pscell{line-height:1.3;height:38px}
     #printSheet table.ps td.pscell .pss{display:block;font-weight:600}
     #printSheet table.ps td.pscell .pst{display:block;font-size:9pt}
@@ -11739,19 +11766,31 @@ function schedPrintCellHtml(v){
   return `<span class="pss">${esc(subj)}</span>${tea?`<span class="pst">${esc(tea)}</span>`:""}`;
 }
 function schedPrintTable(title,grid,meta){
-  const periods=schedPeriods();
   let html=`<div class="pstitle">${esc(title)}</div>`;
   if(meta)html+=`<div class="psmeta">${esc(meta)}</div>`;
-  html+=`<table class="ps"><thead><tr><th style="width:96px">时段</th>${PRNT_DAYS.map(d=>`<th>${d}</th>`).join("")}</tr></thead><tbody>`;
-  periods.forEach(p=>{
+  html+=`<table class="ps"><thead><tr><th style="width:104px">时段</th>${PRNT_DAYS_CN.map(d=>`<th>${d}</th>`).join("")}</tr></thead><tbody>`;
+  PRNT_TPL.forEach(p=>{
     if(p.type==="break"){
-      html+=`<tr><td colspan="${PRNT_DAYS.length+1}" class="psbreak">${esc(p.t)}${p.time?"（"+esc(p.time)+"）":""}</td></tr>`;
+      html+=`<tr><td class="psrtime">${esc(p.time||"")}</td><td colspan="${PRNT_DAYS.length}" class="psbreak">${esc(p.t)}</td></tr>`;
       return;
     }
     html+=`<tr><td class="psperiod">${esc(p.t)}<br>${esc(p.time||"")}</td>${PRNT_DAYS.map(d=>`<td class="pscell">${schedPrintCellHtml((grid&&grid[d]&&grid[d][p.k])||"")}</td>`).join("")}</tr>`;
   });
-  html+=`</tbody></table>`;
+  html+=`</tbody></table><div class="psfoot">四川省平昌县第二中学高2025级课程表模板 · 打印自教师工作台</div>`;
   return html;
+}
+/* v216 教师个人课表：按模板逐行提取含该教师姓名的课程格（仅周中，周末不纳入） */
+function schedPrintMineGrid(name,src){
+  const g=src||State.meta.classSched||State.meta.mySched||{},out={};
+  PRNT_DAYS.forEach(d=>{out[d]={};});
+  PRNT_TPL.forEach(p=>{
+    if(p.type!=="class")return;
+    PRNT_DAYS.forEach(d=>{
+      const v=(g[d]&&g[d][p.k])||"";
+      if(v&&String(v).includes(name))out[d][p.k]=v;
+    });
+  });
+  return out;
 }
 function schedPrintSubjTable(subj){
   const rows=(State.data.teachers||[]).filter(t=>tmapNormSubj(t.subject)===tmapNormSubj(subj)&&tmapNormCls(t.cls))
@@ -11784,11 +11823,30 @@ ACTIONS.schedPrint=(id,btn)=>{
   const mode=btn.dataset.mode||"class";
   if(mode==="mine"){
     const who=(settings().myName||"").trim();
-    schedPrintShow(schedPrintTable("教师个人课表 · "+(who||"本人"),State.meta.mySched||schedEmpty(),who?"按「我的姓名」提取":"尚未填写我的姓名"));
+    schedPrintShow(schedPrintTable("四川省平昌县第二中学高2025级 "+(who||"本人")+" 老师个人课表",schedPrintMineGrid(who||"__none__"),who?"按学校课程表模板逐行生成 · 仅显示本人任课":"尚未填写我的姓名"));
   }else{
     const cls=String(settings().cls||"").replace(/班$/,"");
     schedPrintShow(schedPrintTable("四川省平昌县第二中学高2025级 "+cls+" 班课程表",State.meta.classSched||schedEmpty(),""));
   }
+};
+/* v216 教师个人课表制作：任选教师，按学校模板 23 行严格生成并打印 */
+ACTIONS.schedPrintPick=()=>{
+  const g=State.meta.classSched||{},names=new Set();
+  PRNT_DAYS.forEach(d=>PRNT_TPL.forEach(p=>{
+    const v=(g[d]&&g[d][p.k])||"";
+    if(v){const a=String(v).trim().split(/\s+/);if(a[1])names.add(a.slice(1).join(" "));}
+  }));
+  const my=(settings().myName||"").trim();if(my)names.add(my);
+  const list=[...names].sort((a,b)=>natKey(a).localeCompare(natKey(b),"zh-CN"));
+  if(!list.length)return toast("暂无课表数据，请先导入班级课表");
+  openModal("制作教师个人课表",`<div class="notice blue">严格按「高2025级15班课程表」模板逐行生成：标题、星期一～星期五、21 个时段行、8 处休息行整行合并，课程格「科目／教师」两行居中，A4 纵向黑白宋体。当前已导入周中课表 <b>${Object.keys(g).length?Object.keys(g).length+" 天":"0 天"}</b>（15 班），只显示该教师在这些班级的任课；其余班级课表补齐后自动汇总。</div>
+    <div class="frow"><div class="field"><label>选择教师</label><select id="schedPickTeacher">${list.map(n=>`<option value="${escA(n)}"${my&&n===my?" selected":""}>${esc(n)}</option>`).join("")}</select></div></div>`,
+    `<button class="btn" data-act="closeModal">取消</button><button class="btn primary" id="schedPickDo">🖨 生成并打印</button>`);
+  $("#schedPickDo").onclick=()=>{
+    const name=$("#schedPickTeacher").value;if(!name)return;
+    closeModal();
+    schedPrintShow(schedPrintTable("四川省平昌县第二中学高2025级 "+name+" 老师个人课表",schedPrintMineGrid(name),"按学校课程表模板逐行生成 · 仅显示本人任课 · 周末暂不纳入"));
+  };
 };
 ACTIONS.tmapSubjPrint=()=>{
   const cnt={};(State.data.teachers||[]).forEach(t=>{const s=tmapNormSubj(t.subject);if(s&&!/^班主任/.test(s))cnt[s]=(cnt[s]||0)+1;});
@@ -12078,7 +12136,7 @@ const Sync={
   device:(()=>{let d=null;try{d=localStorage.getItem("tbDevice");}catch(e){}
     if(!d){d=Math.random().toString(36).slice(2,10);try{localStorage.setItem("tbDevice",d);}catch(e){}}
     return d;})(),
-  status:"off",lastSync:null,timer:null,_lastErr:null,_gt:null,_rt:null,_rc:null,
+  status:"off",lastSync:null,timer:null,_lastErr:null,_gt:null,_rt:null,_rc:null,_warnT:null,_pendingSince:null,_pushing:false,_pushAgain:false,
   ghConn:false,ghChecking:false,_ghErr:null,_ghPanel:false,_ghSizes:null,_ghHist:null,_ghHistFile:null,
   /* ===== 六通道注册表（v114）=====
      mode 缺省=按记录合并；"replace"=整份覆盖（成绩）。
@@ -12310,14 +12368,18 @@ const Sync={
     if(!p||p.app!==appTag)throw new Error((label||"云端文件")+"内容不是工作台数据（app标识不符），为保护数据已中止");
     return{payload:p,sha:f.sha,size:f.size};
   },
-  async _writeFile(name,p,sha,label){
-    const b64=btoa(unescape(encodeURIComponent(JSON.stringify(p))));
-    const body={message:(label||"工作台数据")+" rev"+p.rev+"（设备 "+this.device+"）",content:b64};
-    if(sha)body.sha=sha;
+  async _writeFile(name,p,sha,label,ch,rev){
+    const pack=(obj,sha)=>{const b={message:(label||"工作台数据")+" rev"+obj.rev+"（设备 "+this.device+"）",content:btoa(unescape(encodeURIComponent(JSON.stringify(obj))))};if(sha)b.sha=sha;return b;};
+    let body=pack(p,sha);
     let r=await this.ghFetch(this.ghUrlOf(name),{method:"PUT",headers:this.ghHeaders({"Content-Type":"application/json"}),body:JSON.stringify(body)});
     if(r.status===409||r.status===422){
+      /* v216 断点4：冲突后先合并云端最新内容再重建 payload，绝不用旧快照覆盖别的设备刚推的改动 */
       const st=await this._statFile(name);
-      body.sha=st&&st.sha;
+      if(ch){
+        try{await this._initChannel(ch);}catch(e){}
+        p=this.chBuild(ch,rev||(p.rev||0));
+      }
+      body=pack(p,st&&st.sha);
       r=await this.ghFetch(this.ghUrlOf(name),{method:"PUT",headers:this.ghHeaders({"Content-Type":"application/json"}),body:JSON.stringify(body)});
     }
     if(!r.ok)throw new Error("写入云端失败（HTTP "+r.status+"）");
@@ -12460,11 +12522,12 @@ const Sync={
        弱网下还和手动操作抢带宽）；手动「立即检查」不受限 */
     this._lastAutoCheck=0;
     const autoCheck=()=>{const n=Date.now();if(n-this._lastAutoCheck<30000)return;this._lastAutoCheck=n;this.checkRemote();};
-    document.addEventListener("visibilitychange",()=>{if(!document.hidden)autoCheck();});
+    document.addEventListener("visibilitychange",()=>{if(!document.hidden)autoCheck();else this.flushPending();});
     window.addEventListener("focus",()=>autoCheck());
     this.timer=setInterval(()=>{if(!document.hidden)this.checkRemote();},60000);
     if(typeof CommSync!=="undefined"&&!this.visitorRO()){CommSync.init().catch(()=>{});}
-    window.addEventListener("beforeunload",()=>{if(this._gt)clearTimeout(this._gt);});
+    /* v216 断点1：关页/切后台不再丢弃待上传队列，立即尽力推送一次 */
+    window.addEventListener("beforeunload",()=>{this.flushPending();});
     if(State.meta.syncDir||State.meta.syncFile){
       try{await DB.metaSet("syncDir",null);await DB.metaSet("syncFile",null);}catch(e){}
       delete State.meta.syncDir;delete State.meta.syncFile;
@@ -12584,23 +12647,47 @@ const Sync={
     this.setChApplied(ch,got.sha);
     if(changed&&!this.visitorRO())this.setChDirty(ch,true);
   },
+  /* v216 断点1：关页前立即推送，不等待防抖定时器 */
+  flushPending(){
+    if(!this.ghConn||this.visitorRO()||State.gradView||!this._anyDirty())return;
+    clearTimeout(this._gt);
+    this._pushDirty().catch(()=>{});
+  },
+  /* v216 断点2：任何失败（含 409/403/422）统一 60 秒后重推脏通道 */
+  _scheduleRetry(e){
+    const msg=(e&&e.message)||String(e||"");
+    if(/令牌无效|HTTP 40[13]/.test(msg))this._authErr=true;
+    clearTimeout(this._rt);
+    this._rt=setTimeout(()=>{if(this.ghConn&&!document.hidden&&!this.visitorRO()&&!State.gradView)this._pushDirty().catch(()=>{});},60000);
+  },
   /* ===== 上传：只传脏通道 ===== */
   async _pushDirty(){
     if(this.visitorRO())return; /* v122 访客只读：绝不尝试上传 */
-    for(const ch of this.activeChannels()){
-      if(!this.chDirty(ch))continue;
-      const st=await this._statFile(ch.file).catch(e=>{throw e;});
-      const rev=(Math.max(this.chRev(ch),(st&&st.rev)||0)||0)+1;
-      const p=this.chBuild(ch,rev);
-      const ns=await this._writeFile(ch.file,p,st?st.sha:null,ch.label+"数据");
-      if(ns){this.setChSha(ch,ns);this.setChApplied(ch,ns);}
-      this.setChRev(ch,rev);
-      this.setChDirty(ch,false);
+    if(this._pushing){this._pushAgain=true;return;} /* 防并发双写同一文件 */
+    this._pushing=true;
+    try{
+      const chs=this.activeChannels().filter(ch=>this.chDirty(ch));
+      for(const ch of chs){
+        /* 先清脏再推送：推送期间产生的新改动会重新标脏，不会被本轮误清 */
+        this.setChDirty(ch,false);
+        try{
+          const st=await this._statFile(ch.file).catch(e=>{throw e;});
+          const rev=(Math.max(this.chRev(ch),(st&&st.rev)||0)||0)+1;
+          const p=this.chBuild(ch,rev);
+          const ns=await this._writeFile(ch.file,p,st?st.sha:null,ch.label+"数据",ch,rev);
+          if(ns){this.setChSha(ch,ns);this.setChApplied(ch,ns);}
+          this.setChRev(ch,rev);
+        }catch(e){this.setChDirty(ch,true);this._scheduleRetry(e);throw e;}
+      }
+      await this.persistAll();
+      this._pendingSince=null;clearTimeout(this._warnT);
+      this.lastSync=new Date();this.status="on";this._ghErr=null;this.updateChip();
+      /* v141：改动推送成功后给一次明确的云端确认（两段式提示的第二段） */
+      if(this._cloudToastPending){this._cloudToastPending=false;toast("✓ 已备份到云端");}
+    }finally{
+      this._pushing=false;
+      if(this._pushAgain){this._pushAgain=false;setTimeout(()=>{this._pushDirty().catch(()=>{});},200);}
     }
-    await this.persistAll();
-    this.lastSync=new Date();this.status="on";this._ghErr=null;this.updateChip();
-    /* v141：改动推送成功后给一次明确的云端确认（两段式提示的第二段） */
-    if(this._cloudToastPending){this._cloudToastPending=false;toast("✓ 已备份到云端");}
   },
   /* 改动通知：target=store 名 / meta 键 / "exams"；缺省=全部合并通道标脏 */
   noteChange(target){
@@ -12615,17 +12702,22 @@ const Sync={
     }
     if(chs===null)chs=this.CH.filter(ch=>ch.mode!=="replace");
     chs.forEach(ch=>this.setChDirty(ch,true));
+    /* v216 断点3：15 秒仍未备份成功就明确告知，杜绝"绿云假象" */
+    this._pendingSince=Date.now();
+    clearTimeout(this._warnT);
+    this._warnT=setTimeout(()=>{
+      if(this.ghConn&&!this.visitorRO()&&!State.gradView&&this._anyDirty()){
+        toast("⚠️ 改动已保存在本机，尚未备份到云端；点右上角云朵或「立即上传到云端」重试");
+      }
+    },15000);
     clearTimeout(this._gt);
     this._gt=setTimeout(async()=>{
       try{await this._pushDirty();}
       catch(e){
         this._ghErr=(e&&e.message)||String(e);this.status="err";this.updateChip();
-        if(this._isNetErr(this._ghErr)){
-          clearTimeout(this._rt);
-          this._rt=setTimeout(()=>{if(this.ghConn&&!document.hidden&&!this.visitorRO())this.noteChange();},60000);
-        }
+        this._scheduleRetry(e);
       }
-    },1200);
+    },400);
   },
   /* ===== 每分钟探测：取各通道 sha，变了才下载合并（合并通道自动融合，_ut 新者胜幂等安全）
      v190 提速：先一轮【并行】探测七个通道指纹（原逐个串行=国内网络 7~15 秒起步）；
@@ -12692,6 +12784,11 @@ const Sync={
         /* v136：仅当无失败通道且无认证错误时才恢复 on（否则保留 err/部分同步状态） */
         if(this.status==="err"&&!this._authErr&&(!this._failSet||!this._failSet.size)){this.status="on";this._ghErr=null;}
         this.updateChip();
+        /* v216 断点2/3：每分钟探测结尾补推滞留的脏通道，杜绝绿云假象 */
+        if(!this.visitorRO()&&!State.gradView&&this._anyDirty()){
+          try{await this._pushDirty();}
+          catch(e){this._ghErr=(e&&e.message)||String(e);this.status="err";this.updateChip();this._scheduleRetry(e);}
+        }
       }catch(e){this._ghErr=(e&&e.message)||String(e);if(this.status!=="sync")this.status="err";this.updateChip();}
       finally{this.ghChecking=false;}
     }
@@ -12724,8 +12821,11 @@ const Sync={
       else if(this.status==="sync")t2="同步中…";
       else if(this.status==="err")t2="同步失败 · 重试中";
     }
-    const bg={on:this._failSet&&this._failSet.size?"rgba(37,99,235,.85)":"rgba(22,163,74,.9)",err:"rgba(220,38,38,.9)",sync:"rgba(37,99,235,.85)"}[this.status]||"rgba(255,255,255,.18)";
-    const glow=this.status==="on"?";box-shadow:0 0 0 2px rgba(255,255,255,.45),0 0 8px rgba(34,197,94,.8)":this.status==="err"?";box-shadow:0 0 8px rgba(239,68,68,.7)":"";
+    /* v216 断点3：有未推送的脏通道时云朵显示待上传，不再以绿色伪装"已同步" */
+    const pend=this.status==="on"&&!ro&&this._anyDirty()?this.activeChannels().filter(ch=>this.chDirty(ch)).length:0;
+    if(pend)t2="⏳ "+pend+" 个域待上传";
+    const bg=pend?"rgba(217,119,6,.92)":({on:this._failSet&&this._failSet.size?"rgba(37,99,235,.85)":"rgba(22,163,74,.9)",err:"rgba(220,38,38,.9)",sync:"rgba(37,99,235,.85)"}[this.status]||"rgba(255,255,255,.18)");
+    const glow=pend?";box-shadow:0 0 8px rgba(217,119,6,.6)":(this.status==="on"?";box-shadow:0 0 0 2px rgba(255,255,255,.45),0 0 8px rgba(34,197,94,.8)":this.status==="err"?";box-shadow:0 0 8px rgba(239,68,68,.7)":"");
     el.innerHTML=`<span style="cursor:pointer;background:${bg}${glow};padding:3px 10px;border-radius:12px;white-space:nowrap;font-weight:${this.status==="on"?"600":"normal"}" data-act="cloudChipClick" title="数据保存在本机，打开即可直接使用；云同步只负责备份与多设备，同步失败不影响使用 · 点击打开同步设置">${t1} ${esc(msg||t2)}</span>`;
   },
   /* ===== 手动导出/导入（全量单文件，保底通道，格式不变） ===== */
