@@ -12597,7 +12597,7 @@ function invigStatRows(){
   const st=invigStatMap(),prof={};
   if(typeof tprofRows==="function")tprofRows().forEach(t=>{
     const n=teacherNormName(t.name||"");
-    if(n)prof[n]={subj:tprofSubjectOf?tprofSubjectOf(t):(t.subject||""),age:tprofAgeOf?tprofAgeOf(t):(t.age||"")};
+    if(n)prof[n]={subj:t.subject||"",age:typeof tprofAgeOf==="function"?tprofAgeOf(t):(t.age||"")};
   });
   const names=Object.keys(prof).concat(Object.keys(st).filter(n=>!prof[n]))
     .filter((n,i,a)=>n&&a.indexOf(n)===i)
