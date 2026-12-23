@@ -426,7 +426,7 @@ break;case"<bookViews":;case"<bookViews>":;case"</bookViews>":break;case"<workbo
 window.ensurePptx=()=>new Promise((res,rej)=>{if(window.PptxGenJS)return res();const s=document.createElement("script");s.src="pptxgen.bundle.js";s.onload=()=>window.PptxGenJS?res():rej(new Error("组件异常"));s.onerror=()=>rej(new Error("未找到 pptxgen.bundle.js（PPT 组件需与页面同目录）"));document.head.appendChild(s);});</script>
 <script>
 "use strict";
-window.APP_VERSION="v214";
+window.APP_VERSION="v215";
 "use strict";
 /* ================= 工具 ================= */
 /* 版本号：由 build.py 注入 window.APP_VERSION，显示在顶栏标题下方 */
@@ -6867,7 +6867,9 @@ function jwTmap(){
     ?crudBody("teachers",Object.assign({},CRUDCFG.teachers,{sort:(a,b)=>tmapClsCmp(a.cls,b.cls)||tmapSubjCmp(a.subject,b.subject)||natKey(a.teacher).localeCompare(natKey(b.teacher),"zh-CN")}),String(State.q_teachers||""),{rows:rows})
     :tmapClsCards(rows);
   return `<div class="card"><h3>👩‍🏫 班级任课教师对照表<span class="sub">唯一权威源 · 改一处同步教师档案 / 成绩对比 / 数据包</span><span class="spacer"></span>
-    ${ro?"":`<button class="btn" data-act="tmapSubjPrint">🖨 打印科目任课表</button>
+    ${ro?"":`<button class="btn${tmapNonMissing().length?" primary":""}" data-act="tmapFillNon" title="按课时统计与班主任补齐 6 门非高考科目（幂等，不覆盖已有任课）">${tmapNonMissing().length?"➕ 补齐非高考科目":"✓ 非高考科目已齐"}</button>
+    <button class="btn" data-act="tmapSync" title="立即从云端合并最新任课数据">🔄 刷新任课</button>
+    <button class="btn" data-act="tmapSubjPrint">🖨 打印科目任课表</button>
     <button class="btn" data-act="tmapCheck">🔍 一致性体检</button>
     <button class="btn" data-act="headSetup">👨‍👩‍👧 班主任设置</button>
     <button class="btn" data-act="teachersDedupe">🧹 一键去重</button>
@@ -6884,6 +6886,46 @@ function jwTmap(){
     ${body}
     ${ro?"":`<div style="margin-top:10px;display:flex;align-items:center;gap:10px;flex-wrap:wrap"><button class="btn primary" data-act="crudAdd" data-store="teachers">➕ 手动增加教师</button><span class="muted">共 ${all.length} 条任课 · ${clss.length} 个班 · ${new Set(all.map(t=>tmapNormName(t.teacher))).size} 位教师${rows.length!==all.length?`（当前筛选 ${rows.length} 条）`:""}</span></div>`}</div>`;
 }
+/* v215 非高考科目幂等自愈：按课时统计 6 门非高考行＋综合实践班主任口径生成本地期望集，
+   只补本地缺的 (班级,科目)，不覆盖已有任课、不改 head 与成绩口径；离线/未同步也能立刻显示右栏 */
+function tmapNonExpected(){
+  const rows=(typeof WORKLOAD_ROWS!=="undefined"?WORKLOAD_ROWS:[]);
+  const heads={};
+  (State.data.teachers||[]).forEach(t=>{if(t.head){const c=tmapNormCls(t.cls);if(c&&!heads[c])heads[c]=String(t.teacher||"").trim();}});
+  const want=new Map();
+  rows.filter(r=>TMAP_NON_GAOKAO.includes(tmapNormSubj(r[3]))).forEach(r=>{
+    const s=tmapNormSubj(r[3]);
+    [...new Set(String(r[4]||"").match(/\d+/g)||[])].map(x=>String(Number(x))).forEach(c=>{
+      const teacher=(s==="综合实践"&&Number(c)>=3)?(heads[c]||""):String(r[0]||"").trim();
+      if(c&&teacher)want.set(c+"|"+s,{cls:c,subject:s,teacher:tmapNormName(teacher)});
+    });
+  });
+  for(let c=3;c<=21;c++){
+    const k=c+"|综合实践";
+    if(!want.has(k)&&heads[c])want.set(k,{cls:String(c),subject:"综合实践",teacher:tmapNormName(heads[c])});
+  }
+  return [...want.values()];
+}
+function tmapNonMissing(){
+  const have=new Set((State.data.teachers||[]).map(t=>tmapNormCls(t.cls)+"|"+tmapNormSubj(t.subject)));
+  return tmapNonExpected().filter(x=>!have.has(x.cls+"|"+x.subject));
+}
+ACTIONS.tmapFillNon=async()=>{
+  const miss=tmapNonMissing();
+  if(!miss.length)return toast("非高考科目已齐全（6 科 × 21 班），无需补齐");
+  let n=0;
+  for(const x of miss){
+    await putRec("teachers",{id:"tmap_non_"+x.cls+"_"+x.subject,cls:x.cls,subject:x.subject,teacher:x.teacher,note:"",head:false,_ut:Date.now()});
+    n++;
+  }
+  toast("✓ 已补齐 "+n+" 条非高考科目，班卡右侧已显示");render();
+};
+ACTIONS.tmapSync=async()=>{
+  if(typeof Sync==="undefined")return toast("云同步模块不可用");
+  toast("正在从云端刷新任课数据…");
+  try{await Sync.checkRemote();render();toast("已刷新任课数据（当前 "+(State.data.teachers||[]).length+" 条）");}
+  catch(e){toast("刷新失败："+(e&&e.message||e));}
+};
 /* 教师档案卡「📋 任课表」：带姓名定位到按班看，改一处同步全局 */
 ACTIONS.tmapFromProf=(id,btn)=>{
   State.q_teachers=String(btn.dataset.name||"").trim();
@@ -13288,6 +13330,29 @@ async function boot(){
   },2500);
 }
 boot();
+/* v215 版本自检：同源抓线上 index.html 的 APP_VERSION（带时间戳绕缓存），
+   发现新版时弹醒目横幅一键刷新，避免预览面板/浏览器缓存旧版导致「已上线却看不到新功能」 */
+setTimeout(()=>{
+  try{
+    if(location.protocol==="file:")return;
+    const parse=v=>+String(v||"").replace(/\D/g,"");
+    fetch(location.pathname+"?_cv="+Date.now(),{cache:"no-store"})
+      .then(r=>r.ok?r.text():"")
+      .then(t=>{
+        const m=/APP_VERSION\s*=\s*"(v\d+)"/.exec(t||"");
+        if(!m||!window.APP_VERSION||parse(m[1])<=parse(window.APP_VERSION))return;
+        let bar=document.getElementById("versionBar");
+        if(!bar){
+          bar=document.createElement("div");bar.id="versionBar";
+          bar.style.cssText="position:fixed;left:50%;top:8px;transform:translateX(-50%);z-index:99999;background:#dc2626;color:#fff;padding:8px 16px;border-radius:10px;box-shadow:0 4px 16px rgba(0,0,0,.2);font-size:13px;display:flex;gap:10px;align-items:center";
+          document.body.appendChild(bar);
+        }
+        bar.innerHTML=`工作台已更新到 <b>${m[1]}</b>（当前 ${window.APP_VERSION} 为旧缓存）<button class="btn sm" id="versionReload">立即刷新</button>`;
+        const btn=document.getElementById("versionReload");
+        if(btn)btn.onclick=()=>location.reload(true);
+      }).catch(()=>{});
+  }catch(e){}
+},1500);
 
 </script>
 </body>
