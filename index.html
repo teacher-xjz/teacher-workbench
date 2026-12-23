@@ -426,7 +426,7 @@ break;case"<bookViews":;case"<bookViews>":;case"</bookViews>":break;case"<workbo
 window.ensurePptx=()=>new Promise((res,rej)=>{if(window.PptxGenJS)return res();const s=document.createElement("script");s.src="pptxgen.bundle.js";s.onload=()=>window.PptxGenJS?res():rej(new Error("组件异常"));s.onerror=()=>rej(new Error("未找到 pptxgen.bundle.js（PPT 组件需与页面同目录）"));document.head.appendChild(s);});</script>
 <script>
 "use strict";
-window.APP_VERSION="v216";
+window.APP_VERSION="v217";
 "use strict";
 /* ================= 工具 ================= */
 /* 版本号：由 build.py 注入 window.APP_VERSION，显示在顶栏标题下方 */
@@ -4522,7 +4522,7 @@ const GR_TABS=[["mysched","个人课表"],["todos","待办事项"],["notes","随
 function renderGr(){
   const sub=State.sub.gr||"mysched";
   return `<div class="subtabs">${GR_TABS.map(t=>`<div class="stab${sub===t[0]?" active":""}" data-sub="${t[0]}">${t[1]}</div>`).join("")}</div>`+({
-    mysched:()=>`<div class="card"><h3>👤 我的课表<span class="sub">含"语文"的格子自动标蓝 · 只显示自己的课</span><span class="spacer"></span><button class="btn" data-act="schedPrint" data-mode="mine">🖨 打印个人课表</button><button class="btn" data-act="schedPrintPick">👤 制作教师个人课表</button><button class="btn" data-act="schedSyncMine">🔄 从班级课表同步</button></h3>${schedTable("mySched",{highlight:true,markW:true})}</div>`,
+    mysched:()=>`<div class="card"><h3>👤 我的课表<span class="sub">含"语文"的格子自动标蓝 · 只显示自己的课</span><span class="spacer"></span><button class="btn" data-act="schedPrint" data-mode="mine">🖨 打印个人课表</button><button class="btn" data-act="schedPrintPick">👤 制作教师个人课表</button><button class="btn" data-act="schedSyncMine">🔄 从班级课表同步</button></h3>${schedTable("mySched",{highlight:true,markW:true})}</div>`+myInvigCard(),
     todos:()=>todosView(),
     notes:()=>notesView(),
     events:()=>crudView("events",CRUDCFG.events),
@@ -4600,6 +4600,16 @@ function notesView(){
     :`<div class="empty"><div class="big">🗒</div>还没有随手记</div>`}</div>`;
 }
 
+/* v217 我的监考：从 invigilate 台账派生，按日期/轮次列出 */
+function myInvigCard(){
+  const who=(settings().myName||"").trim(),list=typeof invigMyList==="function"?invigMyList(who):[];
+  return `<div class="card"><h3>🎤 我的监考安排<span class="sub">${who?esc(who)+" · 共 "+list.length+" 次":"先填写「我的姓名」后可查看"}</span><span class="spacer"></span>
+    <button class="btn sm" data-go="jw" data-sub="invig">查看周练监考编排 →</button></h3>
+    ${list.length?`<table class="tb"><thead><tr><th>日期</th><th>轮次</th><th>考试</th><th>地点</th><th>来源</th></tr></thead><tbody>
+      ${list.map(r=>`<tr><td>${esc(r.date||"—")}</td><td>${esc(r.session||"—")}</td><td>${esc(r.exam||"—")}</td><td>${esc(r.place||"—")}</td><td>${esc(r.role||"—")}</td></tr>`).join("")}
+    </tbody></table>`:`<div class="empty" style="padding:14px">${who?"暂无监考记录，可在「教务→考务→周练监考」生成并写入台账":"在设置→基本信息填写「我的姓名」"}</div>`}
+  </div>`;
+}
 /* ===== v81 模块注册（AppModule 见 core/core.js） ===== */
 AppModule({id:"gr",icon:"user",label:"个人",order:5,render:renderGr});
 
@@ -5424,7 +5434,7 @@ const JW_GROUPS=[
   {key:"data",icon:"inbox",name:"数据",pages:[["manage","考试与成绩"],["tmap","教师任课"],["tprofile","教师档案"],["workload","课时统计"],["dataio","数据导出与纠错"]]},
   {key:"ana",icon:"pie",name:"分析",pages:[["overview","年级总览"],["classes","班级对比"],["subject","单科分析"],["teachers","教师对比"]]},
   {key:"stu",icon:"users",name:"学生",pages:[["stu","学生追踪"]]},
-  {key:"kb",icon:"clip",name:"考务",pages:[["plan","考试日程"],["elist","应考名单"],["arrange","考场编排"]]},
+  {key:"kb",icon:"clip",name:"考务",pages:[["plan","考试日程"],["elist","应考名单"],["arrange","考场编排"],["invig","周练监考"]]},
 ];
 const JW_TABS=JW_GROUPS.flatMap(g=>g.pages);
 function renderJw(){
@@ -5438,7 +5448,7 @@ function renderJw(){
   if(sub==="trend"){State.sub.stu=State.sub.stu||"roster";sub="stu";State.sub.jw="stu";}
   const f={
     manage:jwManage,overview:jwOverview,classes:jwClasses,subject:jwSubject,teachers:jwTeachers,
-    stu:jwStu,tmap:jwTmap,tprofile:tprofileView,workload:workloadView,plan:jwPlan,arrange:jwArrange,dataio:jwDataio,elist:jwElist,
+    stu:jwStu,tmap:jwTmap,tprofile:tprofileView,workload:workloadView,plan:jwPlan,arrange:jwArrange,dataio:jwDataio,elist:jwElist,invig:invigView,
   }[sub]||jwManage;
   renderJw.after=f&&f.after;
   return `<div class="subtabs">${JW_TABS.map(t=>`<div class="stab${sub===t[0]?" active":""}" data-sub="${t[0]}">${t[1]}</div>`).join("")}</div>`+f();
@@ -7937,6 +7947,7 @@ function kbSchemeBody(cur){
     <input type="file" id="kbTeachersFile" accept=".xlsx,.csv,.tsv" style="display:none">
     <button class="btn" data-act="kbTeachersUpload">📎 上传名单Excel</button>
     <button class="btn" data-act="kbTeachersPaste">📋 粘贴名单</button>
+    <button class="btn" data-act="kbTeachersNine">🎯 仅保留九科</button>
     <button class="btn" data-act="kbTeachersClear">清空</button></h3>
     ${(cur.teachers||[]).length?`<div class="muted">${esc(cur.teachers.join("、"))}</div>`:`<div class="muted">留空时每个考室使用其「值守教师」，无值守教师的考室按序轮转。</div>`}</div>
 
@@ -8315,6 +8326,17 @@ ACTIONS.kbTeachersPaste=()=>{
 ACTIONS.kbTeachersClear=async()=>{
   const cur=kbCur();if(!cur)return;
   cur.teachers=[];await putRec("arrangements",cur);render();
+};
+/* v217 月考监考名单：一键按高考九科 + 自定义例外过滤（与周练同口径，由用户主动触发） */
+ACTIONS.kbTeachersNine=async()=>{
+  const cur=kbCur();if(!cur)return;
+  const list=cur.teachers||[];if(!list.length)return toast("当前监考名单为空");
+  const src=typeof invigSource==="function"?invigSource():{subjOf:{},exemptSet:new Set()};
+  const nine=typeof INVIG_NINE!=="undefined"?INVIG_NINE:["语文","数学","外语","物理","化学","生物","历史","政治","地理"];
+  const keep=list.filter(n=>nine.includes(src.subjOf[n])&&!src.exemptSet.has(n));
+  const cut=list.length-keep.length;
+  cur.teachers=keep;await putRec("arrangements",cur);render();
+  toast("已按高考九科过滤：保留 "+keep.length+" 人，移除 "+cut+" 人"+(src.exemptSet.size?"（含自定义例外）":""));
 };
 ACTIONS.kbComboAdd=async()=>{
   const cur=kbCur();if(!cur)return;
@@ -11505,7 +11527,7 @@ function tprofCard(t){
       <b style="font-weight:600">关联工作</b>
       <span class="tag" style="border-radius:999px;padding:2px 9px;font-size:11px;background:#f8fafc;border:1px solid #e2e8f0">课时 ${link.week!=null?link.week+" 节/周":"—"}</span>
       <span class="tag" style="border-radius:999px;padding:2px 9px;font-size:11px;background:#f8fafc;border:1px solid #e2e8f0">请假/代课 ${noteCnt} 条</span>
-      <span class="tag" style="border-radius:999px;padding:2px 9px;font-size:11px;background:#f8fafc;border:1px solid #e2e8f0">监考 — 次</span>
+      <span class="tag" style="border-radius:999px;padding:2px 9px;font-size:11px;background:#f8fafc;border:1px solid #e2e8f0">监考 ${typeof invigCountOf==="function"?invigCountOf(name):"—"} 次</span>
       <span class="tag" style="border-radius:999px;padding:2px 9px;font-size:11px;background:#f8fafc;border:1px solid #e2e8f0">教研 — 条</span>
       <button class="btn sm" data-act="wlLeaveFor" data-name="${escA(name)}" title="查看该教师请假/代课记录或新增登记">＋ 登记 / 查看请假</button>
       ${leaveNow.length?`<span style="font-size:11.5px;color:#b45309">当前在假，代课：${esc(leaveNow.map(r=>r.cls+"班"+r.sub).join("、"))}</span>`:""}
@@ -11861,6 +11883,309 @@ ACTIONS.tmapSubjPrint=()=>{
   };
 };
 
+/* ================= v217 周练监考自动编排 =================
+   口径：学生坐本班教室，每轮 21 个考室（1~21 班），每室 1 位监考；每学期 8 轮、两周一轮。
+   监考池 = 高考九科任课教师 + 可配置额外名单（默认 21 班班主任赵洲·体育）− 用户自定义不监考例外（默认空）。
+   排序：本班优先，按「累计次数 ÷ 年龄权重」最小者优先；同轮同一教师不重复。
+   写入 invigilate 台账随 年级.json 同步；打印沿用黑白宋体细线样式。 */
+const INVIG_NINE=["语文","数学","外语","物理","化学","生物","历史","政治","地理"];
+const INVIG_CLS=["1","2","3","4","5","6","7","8","9","10","11","12","13","14","15","16","17","18","19","20","21"];
+const INVIG_EXTRA_DEF=[{name:"赵洲",cls:"21",reason:"21班班主任·体育"}];
+const INVIG_CFG_DEF={rounds:8,start:"",session:"周练",exam:"周练",interval:14};
+const INVIG_ADMIN=["杨华","谢俊中","孙洲","何冬见","苟敏"];
+
+function invigCfg(){return Object.assign({},INVIG_CFG_DEF,metaGet("invigCfg",{}));}
+function invigExempt(){const a=metaGet("invigExempt",[]);return Array.isArray(a)?a:[];}
+function invigExtra(){const a=metaGet("invigExtra",null);return Array.isArray(a)?a:INVIG_EXTRA_DEF;}
+function invigAgeMap(){
+  const m={};
+  if(typeof tprofRows==="function")tprofRows().forEach(t=>{const n=String(t.name||"").trim();if(n)m[n]=tprofAgeOf(t)||"";});
+  return m;
+}
+function invigWeight(age){
+  const a=Number(age)||40;
+  return a<35?3:a<45?2:a<50?1.2:a<56?0.7:0.35;
+}
+/* 返回 {byCls,byT,subjOf,ageOf,exemptSet,extra,roster} */
+function invigSource(){
+  const teachers=State.data.teachers||[];
+  const byCls={},byT={},subjOf={};
+  INVIG_CLS.forEach(c=>byCls[c]=new Set());
+  teachers.forEach(t=>{
+    const s=tmapNormSubj(t.subject),c=tmapNormCls(t.cls),n=teacherNormName(t.teacher);
+    if(!INVIG_NINE.includes(s)||!INVIG_CLS.includes(c)||!n)return;
+    byCls[c].add(n);(byT[n]=byT[n]||new Set()).add(c);subjOf[n]=s;
+  });
+  const extras=invigExtra(),exemptSet=new Set(invigExempt().map(x=>teacherNormName(x.name||x)));
+  extras.forEach(x=>{
+    const n=teacherNormName(x.name||""),c=tmapNormCls(x.cls);
+    if(!n||exemptSet.has(n))return;
+    if(!INVIG_CLS.includes(c))return;
+    byCls[c].add(n);(byT[n]=byT[n]||new Set()).add(c);
+    if(!subjOf[n])subjOf[n]=x.reason||"额外监考";
+  });
+  const ageOf=invigAgeMap();
+  const roster=Object.keys(byT).filter(n=>!exemptSet.has(n)).sort((a,b)=>natKey(a).localeCompare(natKey(b),"zh-CN"));
+  return {byCls,byT,subjOf,ageOf,exemptSet,extra:extras,roster};
+}
+/* 核心联合编排：一次性生成 rounds 轮 */
+function invigPlan(opts){
+  const o=opts||{},src=invigSource();
+  const rounds=Math.max(1,Math.min(20,Number(o.rounds)||invigCfg().rounds||8));
+  const pool=new Set(src.roster),load={},subjs={};
+  pool.forEach(n=>{load[n]=0;subjs[n]=src.subjOf[n]||"";});
+  const w=n=>invigWeight(src.ageOf[n]);
+  const out=[],usedByRound=[];
+  for(let r=1;r<=rounds;r++){
+    const used=new Set(),rows=[];
+    INVIG_CLS.forEach(c=>{
+      const mine=[...src.byCls[c]].filter(n=>pool.has(n)&&!used.has(n));
+      let pick=mine.slice().sort((a,b)=>(load[a]/w(a))-(load[b]/w(b))||natKey(a).localeCompare(natKey(b),"zh-CN"))[0];
+      let role="本班";
+      if(!pick){
+        pick=[...pool].filter(n=>!used.has(n)&&!src.byCls[c].has(n))
+          .sort((a,b)=>(load[a]/w(a))-(load[b]/w(b))||natKey(a).localeCompare(natKey(b),"zh-CN"))[0];
+        role="跨班";
+      }
+      if(!pick){rows.push({cls:c,teacher:"",age:"",subj:"",role:"缺"});return;}
+      used.add(pick);load[pick]++;
+      rows.push({cls:c,teacher:pick,age:src.ageOf[pick]||"",subj:subjs[pick]||"",role});
+    });
+    usedByRound.push(used.size);
+    out.push({round:r,rows});
+  }
+  const filled=out.reduce((a,g)=>a+g.rows.filter(x=>x.teacher).length,0);
+  const self=out.reduce((a,g)=>a+g.rows.filter(x=>x.role==="本班").length,0);
+  const vals=Object.values(load);
+  const bands={"<35":[],"35-44":[],"45-49":[],"50-55":[],"≥56":[]};
+  Object.entries(load).forEach(([n,v])=>{
+    const a=Number(src.ageOf[n])||40;
+    bands[a<35?"<35":a<45?"35-44":a<50?"45-49":a<56?"50-55":"≥56"].push(v);
+  });
+  const stats={rounds,rooms:filled,expected:rounds*INVIG_CLS.length,self,selfRate:filled?Math.round(self*1000/filled)/10:0,
+    pool:vals.length,covered:vals.filter(v=>v>0).length,min:vals.length?Math.min(...vals):0,max:vals.length?Math.max(...vals):0,
+    avg:filled&&vals.length?Math.round(filled*10/vals.length)/10:0,bands,noDup:usedByRound.every(x=>x===INVIG_CLS.length),
+    exempt:src.exemptSet.size,extra:src.extra.length};
+  return {rounds:out,stats,load,src};
+}
+function invigDateOf(round,cfg){
+  const c=cfg||invigCfg(),s=String(c.start||"").trim();
+  if(!s||!/^\d{4}-\d{2}-\d{2}$/.test(s))return "";
+  const t=new Date(s+"T00:00:00");if(isNaN(t.getTime()))return "";
+  t.setDate(t.getDate()+(Number(round)-1)*(Number(c.interval)||14));
+  const p=n=>String(n).padStart(2,"0");
+  return t.getFullYear()+"-"+p(t.getMonth()+1)+"-"+p(t.getDate());
+}
+/* 派生：教师档案卡「监考 N 次」/ 个人页「我的监考」 */
+function invigCountOf(name){
+  const n=teacherNormName(name||"");if(!n)return 0;
+  return (State.data.invigilate||[]).filter(r=>teacherNormName(r.teachers||"")===n).length;
+}
+function invigMyList(name){
+  const n=teacherNormName(name||"");if(!n)return [];
+  return (State.data.invigilate||[]).filter(r=>teacherNormName(r.teachers||"")===n)
+    .slice().sort((a,b)=>String(a.date||"").localeCompare(String(b.date||""))||(Number(a.round)||0)-(Number(b.round)||0));
+}
+function invigBanner(){
+  const ex=invigExempt(),c=invigCfg();
+  return `<div class="notice blue"><b>周练监考口径：</b>学生坐本班教室，每轮 <b>21 个考室（1~21 班）</b>、每室 <b>1 位监考</b>，每学期 <b>${esc(c.rounds)} 轮</b>、每 ${esc(c.interval)} 天一轮。监考池仅取<b>高考九科教师</b>＋可配置额外名单（默认 21 班班主任赵洲·体育）；<b>默认不排除任何人</b>，需手动勾选不监考例外（管理人员／身体原因等）。本班优先、年轻多排年老少排，写入监考台账后首页提醒与教师档案次数自动联动。</div>`;
+}
+function invigView(){
+  const ro=visitorView&&visitorView(),cfg=invigCfg(),plan=invigPlan(),st=plan.stats;
+  const sel=Math.max(1,Math.min(st.rounds,Number(State.invigRound)||1));
+  State.invigRound=sel;
+  const g=plan.rounds[sel-1],ex=invigExempt(),extra=invigExtra();
+  const bandTxt=Object.entries(st.bands).map(([k,v])=>k+" "+(v.length?(v.reduce((a,b)=>a+b,0)/v.length).toFixed(1):"0")+"次").join(" · ");
+  return `<div class="card"><h3>🎤 周练监考自动编排<span class="sub">21 班本班教室 · 每室 1 人 · 九科教师 + 自定义例外</span><span class="spacer"></span>
+    ${ro?"":`<button class="btn" data-act="invigExemptModal">🚫 不监考例外（${ex.length}）</button>
+    <button class="btn" data-act="invigExtraModal">➕ 额外监考（${extra.length}）</button>
+    <button class="btn primary" data-act="invigCommit">⬆️ 写入监考台账</button>`}
+    </h3>
+    ${invigBanner()}
+    <div class="frow" style="align-items:flex-end;gap:10px;flex-wrap:wrap">
+      <div class="field" style="width:160px"><label>起始日期（可留空）</label><input type="date" id="invigStart" value="${escA(cfg.start||"")}"></div>
+      <div class="field" style="width:100px"><label>轮数</label><input type="number" id="invigRounds" min="1" max="20" value="${escA(cfg.rounds)}"></div>
+      <div class="field" style="width:130px"><label>间隔（天）</label><input type="number" id="invigInterval" min="1" max="60" value="${escA(cfg.interval)}"></div>
+      <div class="field" style="width:150px"><label>考试名称</label><input id="invigExam" value="${escA(cfg.exam||"周练")}"></div>
+      ${ro?"":`<button class="btn" data-act="invigCfgSave">💾 保存参数并重排</button>`}
+      <button class="btn" data-act="invigPrint" data-mode="round">🖨 打印本轮总表</button>
+      <button class="btn" data-act="invigPrint" data-mode="teacher">🖨 个人任务单</button>
+      <button class="btn" data-act="invigPrint" data-mode="sign">🖨 考室签到表</button>
+    </div>
+    <div style="display:flex;gap:10px;flex-wrap:wrap;margin:12px 0">
+      <div style="background:var(--muted);border-radius:8px;padding:8px 14px;min-width:130px"><div style="font-size:11.5px;color:var(--muted-foreground)">本班命中</div><div style="font-size:19px;font-weight:600">${st.selfRate}%</div><div style="font-size:11px;color:var(--muted-foreground)">${st.self}/${st.expected}</div></div>
+      <div style="background:var(--muted);border-radius:8px;padding:8px 14px;min-width:130px"><div style="font-size:11.5px;color:var(--muted-foreground)">参与教师</div><div style="font-size:19px;font-weight:600">${st.covered}/${st.pool}</div><div style="font-size:11px;color:var(--muted-foreground)">人均 ${st.avg} 次 · ${st.min}~${st.max}</div></div>
+      <div style="background:var(--muted);border-radius:8px;padding:8px 14px;min-width:240px"><div style="font-size:11.5px;color:var(--muted-foreground)">年龄梯度（每学期监考场次）</div><div style="font-size:12px;margin-top:3px">${bandTxt}</div></div>
+      <div style="background:var(--muted);border-radius:8px;padding:8px 14px;min-width:140px"><div style="font-size:11.5px;color:var(--muted-foreground)">自定义例外</div><div style="font-size:19px;font-weight:600">${ex.length} 人</div><div style="font-size:11px;color:var(--muted-foreground)">额外名单 ${extra.length} 人</div></div>
+    </div>
+    <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px">
+      ${plan.rounds.map(x=>`<button class="btn sm${x.round===sel?" primary":""}" data-act="invigRound" data-r="${x.round}">第${x.round}轮${invigDateOf(x.round,cfg)?" · "+invigDateOf(x.round,cfg).slice(5):""}</button>`).join("")}
+    </div>
+    <table class="tb"><thead><tr><th>考室</th><th>地点</th><th>监考教师</th><th>任教学科</th><th>年龄</th><th>来源</th>${ro?"":"<th>调整</th>"}</tr></thead><tbody>
+      ${g.rows.map(r=>`<tr><td style="text-align:center">${esc(r.cls)}班</td><td>本班教室（${esc(r.cls)}班）</td>
+        <td style="font-weight:600">${esc(r.teacher||"—")}</td><td>${esc(r.subj||"—")}</td><td style="text-align:center">${esc(r.age||"—")}</td>
+        <td style="text-align:center">${esc(r.role)}</td>
+        ${ro?"":`<td>${r.teacher?`<button class="btn sm" data-act="invigSwap" data-r="${sel}" data-c="${escA(r.cls)}">换人</button>`:""}</td>`}</tr>`).join("")}
+    </tbody></table>
+    <div style="margin-top:8px;font-size:12px;color:var(--muted-foreground)">${st.noDup?"✓ 每轮 21 人无重复":"⚠ 存在同轮重复，请检查例外名单"} · 编排为实时试排，点「⬆️ 写入监考台账」后固化到年级数据并同步上云。</div>
+  </div>`;
+}
+ACTIONS.invigRound=(id,btn)=>{State.invigRound=Number(btn.dataset.r)||1;renderKeep();};
+ACTIONS.invigCfgSave=async()=>{
+  const start=($("#invigStart")||{}).value||"",rounds=Math.max(1,Math.min(20,Number(($("#invigRounds")||{}).value)||8)),
+    interval=Math.max(1,Math.min(60,Number(($("#invigInterval")||{}).value)||14)),exam=($("#invigExam")||{}).value||"周练";
+  await saveMeta("invigCfg",Object.assign({},invigCfg(),{start,rounds,interval,exam}));
+  State.invigRound=1;render();toast("参数已保存并重新编排");
+};
+ACTIONS.invigExemptModal=()=>{
+  const src=invigSource(),ex=invigExempt(),set=new Set(ex.map(x=>teacherNormName(x.name||x)));
+  const all=src.roster.slice().concat(ex.map(x=>teacherNormName(x.name||x)).filter(n=>!src.roster.includes(n)))
+    .sort((a,b)=>natKey(a).localeCompare(natKey(b),"zh-CN"));
+  const reasons={};ex.forEach(x=>reasons[teacherNormName(x.name||x)]=x.reason||"自定义");
+  openModal("自定义不监考例外",`<div class="notice blue">默认<b>不排除任何人</b>。勾选即长期不进监考池（管理人员、身体原因等），保存后立即重排；随时可取消勾选恢复。例外名单随年级数据同步上云。</div>
+    <div style="max-height:260px;overflow:auto;border:0.5px solid var(--line,#e2e8f0);border-radius:8px;padding:8px;display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:4px 10px">
+      ${all.map(n=>`<label style="font-size:12.5px;display:flex;align-items:center;gap:5px"><input type="checkbox" class="invEx" value="${escA(n)}"${set.has(n)?" checked":""}> ${esc(n)}<span style="color:var(--muted,#64748b);font-size:11px">${esc(src.subjOf[n]||"")}${reasons[n]?" · "+esc(reasons[n]):""}</span></label>`).join("")}
+    </div>
+    <div class="frow" style="margin-top:10px"><div class="field" style="flex:1"><label>手动添加姓名（可不在任课表内）</label><input id="invExName" placeholder="如：杨华"></div>
+      <div class="field" style="flex:1.4"><label>原因</label><input id="invExReason" placeholder="如：管理人员 / 身体原因"></div>
+      <button class="btn" id="invExAdd" style="align-self:flex-end">＋ 添加</button></div>
+    <div style="margin-top:6px"><button class="btn sm" id="invExAdmin">一键勾选 5 位行政（杨华、谢俊中、孙洲、何冬见、苟敏）</button></div>`,
+    `<button class="btn" data-act="closeModal">取消</button><button class="btn primary" id="invExSave">💾 保存例外并重排</button>`);
+  $("#invExAdd").onclick=()=>{
+    const n=teacherNormName(($("#invExName")||{}).value||"");if(!n)return toast("请填写姓名");
+    const box=[...document.querySelectorAll(".invEx")].find(x=>teacherNormName(x.value)===n);
+    if(box)box.checked=true;
+    else{
+      const lab=document.createElement("label");lab.style.cssText="font-size:12.5px;display:flex;align-items:center;gap:5px";
+      const cb=document.createElement("input");cb.type="checkbox";cb.className="invEx";cb.value=n;cb.checked=true;
+      lab.appendChild(cb);lab.appendChild(document.createTextNode(n+" · "+((($("#invExReason")||{}).value||"自定义"))));
+      document.querySelector(".invEx").parentNode.parentNode.appendChild(lab);
+    }
+    $("#invExName").value="";$("#invExReason").value="";
+  };
+  $("#invExAdmin").onclick=()=>{INVIG_ADMIN.forEach(n=>{const b=[...document.querySelectorAll(".invEx")].find(x=>teacherNormName(x.value)===n);if(b)b.checked=true;});};
+  $("#invExSave").onclick=async()=>{
+    const old={};ex.forEach(x=>old[teacherNormName(x.name||x)]=x.reason||"自定义");
+    const list=[...document.querySelectorAll(".invEx")].filter(x=>x.checked).map(x=>{
+      const n=teacherNormName(x.value);return {name:n,reason:((($("#invExReason")||{}).value||"")&&n===teacherNormName(($("#invExName")||{}).value||""))?$("#invExReason").value:(old[n]||"自定义")};
+    });
+    await saveMeta("invigExempt",list);closeModal();State.invigRound=1;render();toast("已保存不监考例外："+list.length+" 人");
+  };
+};
+ACTIONS.invigExtraModal=()=>{
+  const list=invigExtra();
+  openModal("可配置额外监考教师",`<div class="notice blue">默认仅预置「赵洲 · 21班班主任·体育」——他是唯一非九科班主任，需参加监考。可增删；额外教师归属班用于本班优先，仍参与年龄权重与全员轮转。若已在「不监考例外」中勾选则不进池。</div>
+    <div id="invExtraRows">${list.map((x,i)=>`<div class="frow" style="margin-bottom:6px"><div class="field" style="flex:1"><label>姓名</label><input class="ieN" value="${escA(x.name||"")}"></div>
+      <div class="field" style="width:90px"><label>归属班</label><input class="ieC" value="${escA(x.cls||"")}" placeholder="如 21"></div>
+      <div class="field" style="flex:1"><label>说明</label><input class="ieR" value="${escA(x.reason||"")}"></div>
+      <button class="btn sm ieDel" data-i="${i}" style="align-self:flex-end">删除</button></div>`).join("")}</div>
+    <button class="btn sm" id="ieAdd">＋ 增加一行</button>`,
+    `<button class="btn" data-act="closeModal">取消</button><button class="btn primary" id="ieSave">💾 保存并重排</button>`);
+  const bindDel=()=>[...document.querySelectorAll(".ieDel")].forEach(b=>b.onclick=()=>{b.closest(".frow").remove();bindDel();});
+  bindDel();
+  $("#ieAdd").onclick=()=>{
+    const d=document.createElement("div");d.className="frow";d.style.marginBottom="6px";
+    d.innerHTML=`<div class="field" style="flex:1"><label>姓名</label><input class="ieN"></div><div class="field" style="width:90px"><label>归属班</label><input class="ieC"></div><div class="field" style="flex:1"><label>说明</label><input class="ieR"></div><button class="btn sm ieDel" style="align-self:flex-end">删除</button>`;
+    document.getElementById("invExtraRows").appendChild(d);bindDel();
+  };
+  $("#ieSave").onclick=async()=>{
+    const out=[...document.querySelectorAll("#invExtraRows .frow")].map(r=>({
+      name:teacherNormName((r.querySelector(".ieN")||{}).value||""),
+      cls:tmapNormCls((r.querySelector(".ieC")||{}).value||""),
+      reason:(r.querySelector(".ieR")||{}).value||"额外监考"})).filter(x=>x.name&&INVIG_CLS.includes(x.cls));
+    await saveMeta("invigExtra",out);closeModal();State.invigRound=1;render();toast("已保存额外监考名单："+out.length+" 人");
+  };
+};
+ACTIONS.invigSwap=(id,btn)=>{
+  const r=Number(btn.dataset.r)||1,c=tmapNormCls(btn.dataset.c),plan=invigPlan(),row=plan.rounds[r-1]&&plan.rounds[r-1].rows.find(x=>x.cls===c);
+  if(!row)return;
+  const src=plan.src,cands=src.roster.filter(n=>!src.exemptSet.has(n)).sort((a,b)=>natKey(a).localeCompare(natKey(b),"zh-CN"));
+  openModal("调整 "+c+"班 第"+r+"轮监考",`<div class="notice blue">当前：<b>${esc(row.teacher||"—")}</b>（${esc(row.subj||"—")}）。仅改这一轮这一个考室，不影响其余轮次；手动指定后写入台账时以此为准。</div>
+    <div class="frow"><div class="field"><label>选择监考教师</label><select id="invSwapSel"><option value="">（自动编排）</option>${cands.map(n=>`<option value="${escA(n)}"${n===row.teacher?" selected":""}>${esc(n)} · ${esc(src.subjOf[n]||"")}${src.ageOf[n]?" · "+esc(src.ageOf[n])+"岁":""}</option>`).join("")}</select></div></div>`,
+    `<button class="btn" data-act="closeModal">取消</button><button class="btn primary" id="invSwapDo">保存本轮调整</button>`);
+  $("#invSwapDo").onclick=()=>{
+    const n=$("#invSwapSel").value;State.invigSwapMap=State.invigSwapMap||{};
+    const k=r+"|"+c;if(n)State.invigSwapMap[k]=n;else delete State.invigSwapMap[k];
+    closeModal();render();toast(n?"已改为 "+n:"已恢复自动编排");
+  };
+};
+function invigFinalPlan(){
+  const p=invigPlan(),mp=State.invigSwapMap||{};
+  Object.entries(mp).forEach(([k,n])=>{
+    const [r,c]=k.split("|"),g=p.rounds[Number(r)-1];if(!g)return;
+    const row=g.rows.find(x=>x.cls===c);if(!row)return;
+    row.teacher=n;row.age=p.src.ageOf[n]||"";row.subj=p.src.subjOf[n]||"";row.role=p.src.byCls[c].has(n)?"本班":"手动";
+  });
+  return p;
+}
+ACTIONS.invigCommit=async()=>{
+  const cfg=invigCfg(),p=invigFinalPlan(),ex=invigExempt(),batch=uid();
+  const old=(State.data.invigilate||[]).filter(x=>x.kind==="周练");
+  for(const r of old)await delRec("invigilate",r.id);
+  let n=0;
+  for(const g of p.rounds)for(const row of g.rows){
+    if(!row.teacher)continue;
+    await putRec("invigilate",{id:uid(),date:invigDateOf(g.round,cfg),session:"第"+g.round+"轮",
+      exam:cfg.exam||"周练",place:"本班教室（"+row.cls+"班）",teachers:row.teacher,
+      cls:row.cls,round:g.round,kind:"周练",role:row.role,batch,
+      note:row.role==="跨班"?"跨班监考":(ex.length&&invigExempt().some(x=>teacherNormName(x.name)===row.teacher)?"":"")});
+    n++;
+  }
+  toast("已写入监考台账："+n+" 条（"+p.rounds.length+" 轮 × 21 室），已同步");
+  go("jw","invig");
+};
+/* ===== 三张打印表（沿用黑白宋体细线样式） ===== */
+function invigPrintHead(title,meta,cols){
+  let h=`<div class="pstitle">${esc(title)}</div>`;
+  if(meta)h+=`<div class="psmeta">${esc(meta)}</div>`;
+  h+=`<table class="ps"><thead><tr>${cols.map(c=>`<th${c.w?` style="width:${c.w}"`:""}>${esc(c.t)}</th>`).join("")}</tr></thead><tbody>`;
+  return h;
+}
+function invigPrintRound(round){
+  const cfg=invigCfg(),g=invigFinalPlan().rounds[round-1];if(!g)return "";
+  let h=invigPrintHead(settings().school+"高2025级 第"+round+"轮"+(cfg.exam||"周练")+"监考安排表",
+    invigDateOf(round,cfg)+" · 学生坐本班教室 · 21 个考室 · 每室 1 位监考",
+    [{t:"考室",w:"70px"},{t:"地点"},{t:"监考教师"},{t:"任教学科"},{t:"年龄"},{t:"来源"}]);
+  g.rows.forEach(r=>{h+=`<tr><td>${esc(r.cls)}班</td><td>本班教室（${esc(r.cls)}班）</td><td>${esc(r.teacher||"—")}</td><td>${esc(r.subj||"—")}</td><td>${esc(r.age||"—")}</td><td>${esc(r.role)}</td></tr>`;});
+  return h+"</tbody></table>";
+}
+function invigPrintTeacher(){
+  const p=invigFinalPlan(),cfg=invigCfg(),src=p.src;
+  const names=src.roster.slice().sort((a,b)=>(p.load[b]||0)-(p.load[a]||0)||natKey(a).localeCompare(natKey(b),"zh-CN"));
+  let h=invigPrintHead(settings().school+"高2025级 "+p.rounds.length+" 轮"+(cfg.exam||"周练")+"监考个人任务单",
+    "共 "+names.length+" 位教师 · 每人按轮次列出考室 · 横排 A4",
+    [{t:"教师",w:"80px"},{t:"任教学科",w:"80px"},{t:"年龄",w:"48px"},...p.rounds.map(r=>({t:"第"+r.round+"轮"}))]);
+  names.forEach(n=>{
+    const cells=p.rounds.map(g=>{const row=g.rows.find(x=>x.teacher===n);return row?row.cls+"班":"—";});
+    h+=`<tr><td>${esc(n)}</td><td>${esc(src.subjOf[n]||"")}</td><td>${esc(src.ageOf[n]||"—")}</td>${cells.map(c=>`<td>${esc(c)}</td>`).join("")}</tr>`;
+  });
+  return h+"</tbody></table>";
+}
+function invigPrintSign(round){
+  const cfg=invigCfg(),g=invigFinalPlan().rounds[round-1];if(!g)return "";
+  let h=invigPrintHead(settings().school+"高2025级 第"+round+"轮"+(cfg.exam||"周练")+"监考签到表",
+    invigDateOf(round,cfg)+" · 请监考教师开考前 15 分钟到考室签到",
+    [{t:"考室",w:"70px"},{t:"班级",w:"70px"},{t:"应到监考教师"},{t:"签到",w:"110px"},{t:"备注",w:"130px"}]);
+  g.rows.forEach(r=>{h+=`<tr><td>${esc(r.cls)}</td><td>${esc(r.cls)}班</td><td>${esc(r.teacher||"—")}</td><td>　</td><td>　</td></tr>`;});
+  return h+"</tbody></table>";
+}
+ACTIONS.invigPrint=(id,btn)=>{
+  const mode=btn.dataset.mode||"round",r=Number(State.invigRound)||1,cfg=invigCfg();
+  if(mode==="teacher"){
+    const css=schedPrintCss().replace("@page{size:A4 portrait;margin:10mm}","@page{size:A4 landscape;margin:8mm}");
+    const box=document.createElement("div");box.id="printSheet";box.innerHTML=css+invigPrintTeacher();
+    document.body.appendChild(box);
+    const done=()=>{if(box)box.innerHTML="";window.onafterprint=null;};window.onafterprint=done;setTimeout(()=>window.print(),60);
+  }else schedPrintShow(mode==="sign"?invigPrintSign(r):invigPrintRound(r));
+};
+ACTIONS.invigExport=()=>{
+  const p=invigFinalPlan(),cfg=invigCfg(),lines=[["轮次","日期","考室","班级","地点","监考教师","任教学科","年龄","来源"]];
+  p.rounds.forEach(g=>g.rows.forEach(r=>lines.push([g.round,invigDateOf(g.round,cfg),r.cls,r.cls+"班","本班教室（"+r.cls+"班）",r.teacher,r.subj,r.age,r.role])));
+  const tsv=lines.map(r=>r.join("\t")).join("\n");
+  if(typeof copyText==="function")copyText(tsv);
+  toast("已复制 "+p.rounds.length+" 轮共 "+(lines.length-1)+" 条监考安排（TSV）");
+};
+
 /* ==================== v79 一键生成汇报 PPT（浏览器内直接出，无AI） ==================== */
 /* 原则：所有数字 100% 来自 buildGradePack()（与页面显示同一套统计函数），本模块只做
    「取数 → 排版 → 出文件」，不新增统计口径、不杜撰任何数值。
@@ -12146,7 +12471,7 @@ const Sync={
   EX_ARC_APP:"teacherBoardExamsArc",
   CH:[
     {key:"cfg",file:"配置.json",app:"tbCfg",meta:["settings","periods","seededClsSched","seededTeachers"],stores:[],label:"配置"},
-    {key:"jd",file:"年级.json",app:"tbJd",meta:["kbKid","kbCombo","kbDef","workloadRows","workloadLeaves","workloadSubs","workloadManual","teacherProfiles"],stores:["students","transfers","teachers","examplan","invigilate"],label:"年级"},
+    {key:"jd",file:"年级.json",app:"tbJd",meta:["kbKid","kbCombo","kbDef","workloadRows","workloadLeaves","workloadSubs","workloadManual","teacherProfiles","invigExempt","invigExtra","invigCfg"],stores:["students","transfers","teachers","examplan","invigilate"],label:"年级"},
     {key:"ex",file:"成绩数据.json",app:"teacherBoardExams",stores:["exams"],mode:"replace",label:"成绩"},
     {key:"cls",file:"班级.json",app:"tbCls",meta:["classSched","mySched","weekend","commMigrated"],stores:["duties","activities","contacts"],label:"班级"},
     {key:"jks",file:"教科室.json",app:"tbJks",meta:[],stores:["projects","projTasks","docs","archive","achievements","jyacts","files"],label:"教科室"},
