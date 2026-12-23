@@ -425,7 +425,7 @@ break;case"<bookViews":;case"<bookViews>":;case"</bookViews>":break;case"<workbo
 window.ensurePptx=()=>new Promise((res,rej)=>{if(window.PptxGenJS)return res();const s=document.createElement("script");s.src="pptxgen.bundle.js";s.onload=()=>window.PptxGenJS?res():rej(new Error("组件异常"));s.onerror=()=>rej(new Error("未找到 pptxgen.bundle.js（PPT 组件需与页面同目录）"));document.head.appendChild(s);});</script>
 <script>
 "use strict";
-window.APP_VERSION="v211";
+window.APP_VERSION="v212";
 "use strict";
 /* ================= 工具 ================= */
 /* 版本号：由 build.py 注入 window.APP_VERSION，显示在顶栏标题下方 */
@@ -578,6 +578,16 @@ function tagsDiff(oldS,newS){
 function normNameAlias(n){
   let s=String(n||"").replace(/\s+/g,"");if(!s)return s;
   const m=aliasMap();
+  for(let i=0;i<3&&m[s];i++)s=m[s];
+  return s;
+}
+/* v212 教师侧名字归一：内置教师错写兜底 + 用户名字纠错规则叠加；
+   只用于教师姓名比对（教师对比/教师档案/课时统计/请假代课台账），绝不改学生姓名口径 */
+const DEFAULT_TEACHER_ALIAS={"杜欣荣":"杜欣容","李燕":"李艳","张徳民":"张德民"};
+function teacherAliasMap(){return Object.assign({},DEFAULT_TEACHER_ALIAS,aliasMap());}
+function teacherNormName(n){
+  let s=String(n||"").replace(/\s+/g,"");if(!s)return n||"";
+  const m=teacherAliasMap();
   for(let i=0;i<3&&m[s];i++)s=m[s];
   return s;
 }
@@ -4807,6 +4817,7 @@ function setTabUpload(){
     ${card("👩‍🏫","教师任课对照","从学校任课表 Excel 复制后粘贴导入：按「班级+科目」原位更新，不产生重复；驱动教师维度对比。也可直接上传《教师任课安排表》原模板矩阵。",`<button class="btn primary" data-act="teachersPaste">📋 批量粘贴导入</button><button class="btn" data-go="jw" data-sub="workload">📥 上传任课安排表 →</button>`)}
     ${typeof tprofileView!=="undefined"?card("🪪","教师档案主档（按模板上传）","直接上传学校《高2025级教务信息表》原模板：教师联系簿、资格证学科、办公室分布、班主任联系簿按身份证并集入库；卡片自动关联任教学科/班级与课时、缺代课台账。",`<button class="btn primary" data-go="jw" data-sub="tprofile">📥 去上传 / 查看教师档案 →</button>`):""}
     ${typeof workloadView!=="undefined"?card("📊","教师课时统计（按模板上传）","直接上传学校《教师课时统计表》《教师任课安排表》《缺、代课统计表》《代课统计表》四份原模板：教师信息+课时、班级任课、双侧缺代课与代课备注自动关联，导出保留全部公式与格式。",`<button class="btn primary" data-go="jw" data-sub="workload">📥 去上传 / 查看课时统计 →</button>`):""}
+    ${typeof workloadLeaveModal!=="undefined"?card("📋","请假 · 代课总览（登记 + 导出）","通用请假/代课登记通道：一屏看全手动登记与两份原表，按状态/假别/来源筛选、按教师汇总，一键导出 Excel 或复制表格；教师卡片在假标签与课时统计 L 列备注自动联动。",`<button class="btn primary" data-act="wlLeaveAdd">＋ 登记请假/代课</button><button class="btn" data-go="jw" data-sub="workload">📋 打开总览面板 →</button>`):""}
     </div>
     <div style="margin:14px 0 4px 2px;font-size:12px;color:var(--muted,#64748b)">— 官方格式文件（上级/系统下发的原件，无法要求按总表填，各自专属解析；平时不用管）—</div>
     <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:12px">
@@ -6344,7 +6355,7 @@ jwSubject.after=()=>{
 };
 /* ---------- 教师对比 ---------- */
 function teachBuild(exam,subj,mode){
-  const byCls={};State.data.teachers.filter(t=>t.subject===subj).forEach(t=>byCls[String(t.cls).replace(/^0+/,"").replace(/班$/,"")]=t.teacher);
+  const byCls={};State.data.teachers.filter(t=>t.subject===subj).forEach(t=>byCls[String(t.cls).replace(/^0+/,"").replace(/班$/,"")]=(typeof teacherNormName==="function"?teacherNormName(t.teacher):t.teacher));
   const groups={};
   exam.rows.forEach(r=>{
     const t=byCls[r.cls];if(!t)return;
@@ -6389,7 +6400,7 @@ function jwTeachers(){
   return `<div class="card"><h3>👩‍🏫 教师维度对比 · ${esc(subj)}<span class="spacer"></span>
     ${examSelector()} <select id="teachModeSel" class="searchbox"><option value="cls"${mode==="cls"?" selected":""}>按教师·班级分开</option><option value="sum"${mode==="sum"?" selected":""}>按教师汇总</option></select> <select id="subjSel3" class="searchbox">${subjects.map(s=>`<option${s===subj?" selected":""}>${esc(s)}</option>`).join("")}</select>
     <button class="btn sm" data-go="jw" data-sub="tmap">✏️ 调整教师任课</button></h3>
-    <div class="notice blue">同一教师教多个班时，默认<b>每个班单独一行/一根柱子</b>，互不混合；如需看总体可用上方切换为“按教师汇总”。<br>教师请假、代课、任课变动时，点右上角「✏️ 调整教师任课」修改 班级↔教师 对照，修改后本页立即按新对照重新统计。${unmapped.length?`<b>未登记教师的班级（已排除）：${unmapped.map(esc).join("、")}</b>，请在对照表中补充。`:""}${zeroCls.length?`<b style="color:#b45309">⚠ 有任课教师但本场考试无该科成绩的班级：${zeroCls.map(c=>esc(clsLabel(c))).join("、")}</b>——这些班未计入本表。若是参加了考试，请到「考试与成绩」补录该科成绩；若该班本次未考此科则属正常。`:""}</div>
+    <div class="notice blue">同一教师教多个班时，默认<b>每个班单独一行/一根柱子</b>，互不混合；如需看总体可用上方切换为“按教师汇总”。<br>教师请假、代课请到「年级→课时统计→请假·代课总览」登记，<b>不要直接改任课对照里的教师姓名</b>（以免临时代课写死、教学表现归属漂移）；长期任课变动才用「✏️ 调整教师任课」修改 班级↔教师 对照。${unmapped.length?`<b>未登记教师的班级（已排除）：${unmapped.map(esc).join("、")}</b>，请在对照表中补充。`:""}${zeroCls.length?`<b style="color:#b45309">⚠ 有任课教师但本场考试无该科成绩的班级：${zeroCls.map(c=>esc(clsLabel(c))).join("、")}</b>——这些班未计入本表。若是参加了考试，请到「考试与成绩」补录该科成绩；若该班本次未考此科则属正常。`:""}</div>
     ${list.length?`
     <details open class="lnsec" style="margin-top:8px"><summary>📊 教师均分对比图（可收起）</summary><canvas class="chart" id="cTeach"></canvas></details>
     <div class="twrap tscr" style="margin-top:12px"><table class="tb"><thead><tr><th class="ctr">排名</th><th class="ctr sortable" data-sk="teacher">教师</th><th class="ctr sortable" data-sk="cls">班级</th><th class="ctr sortable" data-sk="n">人数</th><th class="ctr sortable" data-sk="avg">均分</th><th class="ctr sortable" data-sk="d">与年级差</th><th class="ctr sortable" data-sk="pass">本科率</th><th class="ctr sortable" data-sk="exc">特控率</th><th class="ctr sortable" data-sk="max">最高</th><th class="ctr sortable" data-sk="min">最低</th><th class="ctr sortable" data-sk="sd">标准差</th><th class="ctr sortable" data-sk="low20">后20%均分</th></tr></thead><tbody>
@@ -10192,7 +10203,7 @@ ACTIONS.gradeInfoExport=()=>{
   toast(`已导出：在班 ${on.length} 人 · 离校/休学等 ${offStus.length} 人（Sheet3，含 22 班全部记录）· 异动 ${rows2.length} 条——两表合计=全部 ${stus.length} 人`);
 };
 ACTIONS.ioGoSet=()=>go("set");
-/* ================= v210 课时统计模块（年级子页签 + 四模板上传 + 自动关联） =================
+/* ================= v212 课时统计模块（年级子页签 + 四模板上传 + 请假代课总览） =================
    数据源：内置核验通过的《平昌二中高二年级2026年秋季教师课时统计》（2026-12-23 07:46 用户精修定案）；
            上传后存入 State.meta.workloadRows（随「年级.json」云同步 + 届别归档）。
    口径要点（详见 2026-12-22 日志，改动务必同步核对）：
@@ -10205,6 +10216,8 @@ ACTIONS.ioGoSet=()=>go("set");
      ③缺、代课统计表（短期，落 workloadLeaves）④代课统计表（长时段，落 workloadSubs）
    - 自动关联引擎：两表记录统一字段 → 由「教师任课对照表 + 课时统计行」自动补科目、核对任课、
      定位对应教师行、生成双侧对称备注（去重、不改 G/H/I），统一台账展示
+   - v212：新增通用「请假/代课登记通道」（多班多代课人、假别、起止日期）与「请假·代课总览」面板
+     （状态/汇总/筛选/Excel 与复制导出），手动记录落 State.meta.workloadManual，与两表统一台账、同源联动
    - 离线版不注入本模块（教师姓名隐私扫描）
 */
 const WORKLOAD_XLSX_B64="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";
@@ -10256,6 +10269,8 @@ function workloadView(){
     <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
       <h3 style="margin:0">📊 ${esc(WORKLOAD_TITLE)}</h3>
       <span class="chip" style="background:${custom?"#ecfdf5;color:#047857":"#dbeafe;color:#1d4ed8"}">${custom?"已上传模板":"内置核验版"}</span>
+      <button class="btn primary" data-act="wlLeaveAdd">＋ 登记请假/代课</button>
+      <button class="btn" data-act="wlLedgerGo">📋 请假·代课总览</button>
       <button class="btn primary" data-act="workloadExport" style="margin-left:auto">📥 一键导出 Excel（含公式）</button>
     </div>
     <div style="margin:10px 0 8px;display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px">
@@ -10537,24 +10552,27 @@ function workloadLeaveRecords(){const v=metaGet("workloadLeaves");return Array.i
 function workloadSubRecords(){const v=metaGet("workloadSubs");return Array.isArray(v)?v:[];}
 function workloadAllRecords(){
   return workloadLeaveRecords().map(r=>Object.assign({src:"leave"},r))
-    .concat(workloadSubRecords().map(r=>Object.assign({src:"sub"},r)));
+    .concat(workloadSubRecords().map(r=>Object.assign({src:"sub"},r)))
+    .concat(workloadManualRecords().map(r=>Object.assign({src:"manual"},r)));
 }
 function workloadLinkInfo(rec,rows,teachers){
   rows=rows||workloadRows();
   teachers=teachers||((State.data&&State.data.teachers)||[]);
   const cls=workloadNormCls(rec.cls);
+  const whoA=teacherNormName(rec.absent),whoB=teacherNormName(rec.sub);
   const findBy=(who)=>{
-    const th=teachers.filter(t=>String(t.cls).trim()===cls&&String(t.teacher||"").trim()===who);
+    if(!who)return {subj:"",ok:false,src:"",row:-1};
+    const th=teachers.filter(t=>String(t.cls).trim()===cls&&teacherNormName(t.teacher)===who);
     const ts=th.map(t=>workloadNormSubj(t.subject)).filter(Boolean);
     if(ts.length)return {subj:WORKLOAD_GAOKAO.find(s=>ts.includes(s))||ts[0],ok:true,src:"任课表",row:-1};
-    const ri=rows.findIndex(r=>r[0]===who&&workloadClsHas(r[4],cls));
+    const ri=rows.findIndex(r=>teacherNormName(r[0])===who&&workloadClsHas(r[4],cls));
     if(ri>=0)return {subj:workloadNormSubj(rows[ri][3]),ok:true,src:"课时表",row:ri};
     return {subj:"",ok:false,src:"",row:-1};
   };
-  const a=findBy(rec.absent),b=findBy(rec.sub);
+  const a=findBy(whoA),b=findBy(whoB);
   const subj=workloadNormSubj(rec.subj)||a.subj||b.subj||"";
-  const rowA=a.row>=0?a.row:rows.findIndex(r=>r[0]===rec.absent&&(!subj||!r[3]||workloadNormSubj(r[3])===subj)&&workloadClsHas(r[4],cls));
-  const rowB=b.row>=0?b.row:rows.findIndex(r=>r[0]===rec.sub&&(!subj||!r[3]||workloadNormSubj(r[3])===subj)&&workloadClsHas(r[4],cls));
+  const rowA=a.row>=0?a.row:rows.findIndex(r=>teacherNormName(r[0])===whoA&&(!subj||!r[3]||workloadNormSubj(r[3])===subj)&&workloadClsHas(r[4],cls));
+  const rowB=b.row>=0?b.row:rows.findIndex(r=>teacherNormName(r[0])===whoB&&(!subj||!r[3]||workloadNormSubj(r[3])===subj)&&workloadClsHas(r[4],cls));
   const linked=!!(a.ok||b.ok||rowA>=0||rowB>=0);
   return {cls:cls,subj:subj,linked:linked,absentSrc:a.src,subSrc:b.src,rowA:rowA,rowB:rowB,
     status:linked?"已关联":(teachers.length?"未关联":"未建任课表")};
@@ -10591,7 +10609,7 @@ function workloadApplyNotes(rows,recs){
     const info=workloadLinkInfo(rec,rows);
     let applied=0;
     workloadRecNotes(rec,info).forEach(n=>{
-      const idx=rows.findIndex(r=>r[0]===n.who&&(!info.subj||!r[3]||workloadNormSubj(r[3])===info.subj));
+      const idx=rows.findIndex(r=>teacherNormName(r[0])===teacherNormName(n.who)&&(!info.subj||!r[3]||workloadNormSubj(r[3])===info.subj));
       if(idx<0)return;
       if(workloadNoteExists(rows[idx][10]||"",rec,info,n.who)){applied++;return;}
       const old=rows[idx][10]||"";
@@ -10602,43 +10620,168 @@ function workloadApplyNotes(rows,recs){
   });
   return {rows:rows,hit:hit,miss:miss};
 }
+/* ===== 请假·代课统一台账（三来源：缺代课表 / 代课统计表 / 手动登记） ===== */
+let _wlLedger={status:"all",view:"detail",q:"",type:"",src:""};
+function workloadManualRecords(){const v=metaGet("workloadManual");return Array.isArray(v)?v:[];}
+function wlTodayStr(){const d=new Date();return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0");}
+function wlDateOf(s){
+  const t=String(s||"").trim();
+  let m=/(\d{4})[.\-\/年](\d{1,2})[.\-\/月](\d{1,2})/.exec(t);
+  if(m)return m[1]+"-"+String(m[2]).padStart(2,"0")+"-"+String(m[3]).padStart(2,"0");
+  m=/(?:^|[^\d])(\d{1,2})[.\-\/月](\d{1,2})(?:[^\d]|$)/.exec(t);
+  if(m){const y=new Date().getFullYear();return y+"-"+String(m[1]).padStart(2,"0")+"-"+String(m[2]).padStart(2,"0");}
+  return "";
+}
+function wlRecRange(r){
+  let a=wlDateOf(r.start),b=wlDateOf(r.end),raw=String(r.time||"");
+  if(!a&&!b&&raw){
+    const parts=raw.split(/[-—~至到]|::/).filter(Boolean);
+    if(parts.length>=2){a=wlDateOf(parts[0]);b=wlDateOf(parts[parts.length-1]);}
+    else{a=wlDateOf(raw);b=a;}
+  }
+  if(!a&&!b)return{start:"",end:"",status:"未定期限",days:0};
+  if(!a)a=b;if(!b)b=a;
+  const today=wlTodayStr();
+  const status=today>=a&&today<=b?"进行中":(today<a?"未开始":"已结束");
+  const days=Math.max(1,Math.round((new Date(b+"T00:00:00")-new Date(a+"T00:00:00"))/86400000)+1);
+  return{start:a,end:b,status:status,days:days};
+}
+function workloadLedgerFiltered(){
+  let list=workloadAllRecords();
+  const f=_wlLedger;
+  if(f.status&&f.status!=="all")list=list.filter(r=>wlRecRange(r).status===f.status);
+  if(f.type)list=list.filter(r=>String(r.type||r.reason||"")===f.type);
+  if(f.src)list=list.filter(r=>r.src===f.src);
+  if(f.q){
+    const q=f.q.trim().toLowerCase();
+    if(q)list=list.filter(r=>[r.absent,r.sub,r.cls,r.subj,r.type,r.reason,r.note,r.time].join(" ").toLowerCase().includes(q));
+  }
+  return list.sort((a,b)=>(wlRecRange(b).start||String(b.time||"")).localeCompare(wlRecRange(a).start||String(a.time||"")));
+}
+function workloadLedgerSummary(list){
+  const by={};
+  (list||[]).forEach(r=>{
+    const n=teacherNormName(r.absent)||"未填";
+    const o=by[n]||(by[n]={name:n,leave:0,sub:0,cls:{},days:{},now:false});
+    o.leave++;
+    if(teacherNormName(r.sub))o.sub++;
+    const c=workloadNormCls(r.cls);if(c)o.cls[c]=1;
+    const rg=wlRecRange(r);if(rg.status==="进行中")o.now=true;if(rg.days)o.days[rg.start+"~"+rg.end]=1;
+    const sn=teacherNormName(r.sub);
+    if(sn&&sn!==n){
+      const s=by[sn]||(by[sn]={name:sn,leave:0,sub:0,cls:{},days:{},now:false});
+      s.sub++;const c2=workloadNormCls(r.cls);if(c2)s.cls[c2]=1;
+    }
+  });
+  return Object.values(by).map(o=>({name:o.name,leave:o.leave,sub:o.sub,cls:Object.keys(o.cls).sort((a,b)=>(Number(a)||999)-(Number(b)||999)),
+    days:Object.keys(o.days).reduce((a,k)=>a+Math.max(1,Math.round((new Date(k.split("~")[1]+"T00:00:00")-new Date(k.split("~")[0]+"T00:00:00"))/86400000)+1),0),now:o.now}))
+    .sort((a,b)=>b.leave+b.sub-a.leave-a.sub||natKey(a.name).localeCompare(natKey(b.name),"zh-CN"));
+}
 function workloadLedgerView(){
-  const recs=workloadAllRecords();
-  if(!recs.length)return `<div class="notice" style="margin-top:12px">🔗 上传「缺、代课统计表」或「代课统计表」后，这里会自动关联教师任课表与课时统计行，生成统一台账与双侧备注。</div>`;
-  const rows=workloadRows(),teachers=(State.data&&State.data.teachers)||[];
+  const recs=workloadAllRecords(),f=_wlLedger;
+  const list=workloadLedgerFiltered(),rows=workloadRows(),teachers=(State.data&&State.data.teachers)||[];
   const linked=recs.filter(r=>workloadLinkInfo(r,rows,teachers).linked).length;
+  const nowList=recs.filter(r=>wlRecRange(r).status==="进行中");
+  const nowNames=new Set(nowList.map(r=>teacherNormName(r.absent)).filter(Boolean));
+  const subNames=new Set(recs.map(r=>teacherNormName(r.sub)).filter(Boolean));
+  const clss=new Set(recs.map(r=>workloadNormCls(r.cls)).filter(Boolean));
+  const kpi=(lb,vl,sub,bg)=>`<div style="background:${bg||"var(--card2,#f8fafc)"};border-radius:9px;padding:8px 11px">
+    <div style="font-size:11.5px;color:var(--muted,#64748b)">${lb}</div><div style="font-size:20px;font-weight:700;line-height:1.35;color:var(--primary,#2563eb)">${vl}</div>
+    <div style="font-size:11px;color:var(--muted,#64748b)">${sub}</div></div>`;
+  const srcName=r=>r.src==="manual"?"手动登记":(r.src==="sub"?"代课统计":"缺代课");
+  const statusTag=r=>{const s=wlRecRange(r).status;
+    const bg=s==="进行中"?"#fef3c7;color:#b45309":s==="未开始"?"#dbeafe;color:#1d4ed8":"#f1f5f9;color:#64748b";
+    return `<span class="chip" style="background:${bg}">${s}</span>`;};
+  const allIdx=id=>recs.findIndex(r=>r===id);
   return `<div id="wlLedger" style="margin-top:14px;border:1px solid var(--line);border-radius:10px;overflow:hidden">
     <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:9px 14px;background:var(--card2,#f8fafc)">
-      <b style="font-size:14px">🔗 缺代课 / 代课自动关联台账</b>
-      <span style="font-size:12px;color:var(--muted,#64748b)">共 ${recs.length} 条（缺代课 ${workloadLeaveRecords().length} · 代课统计 ${workloadSubRecords().length}）· 已关联 ${linked} 条</span>
-      <button class="btn" data-act="workloadRelink" style="margin-left:auto">🔄 重新关联备注</button>
-      <button class="btn" data-act="workloadClearRecs">🗑 清空台账</button>
+      <b style="font-size:14px">📋 请假 · 代课总览</b>
+      <span style="font-size:12px;color:var(--muted,#64748b)">共 ${recs.length} 条（手动登记 ${workloadManualRecords().length} · 缺代课 ${workloadLeaveRecords().length} · 代课统计 ${workloadSubRecords().length}）· 已关联 ${linked} 条</span>
+      <button class="btn sm primary" data-act="wlLeaveAdd" style="margin-left:auto">＋ 登记请假/代课</button>
+      <button class="btn sm" data-act="wlLedgerExport">📥 导出 Excel</button>
+      <button class="btn sm" data-act="wlLedgerCopy">📋 复制表格</button>
+      <button class="btn sm" data-act="workloadRelink">🔄 重新关联备注</button>
+      <button class="btn sm" data-act="workloadClearRecs">🗑 清空台账</button>
     </div>
-    <div style="overflow:auto;max-height:320px"><table class="tb" style="min-width:860px">
-      <thead><tr><th>来源</th><th>班级</th><th>科目（自动关联）</th><th>请假/缺课人</th><th>代课人</th><th>起止时间</th><th>关联状态</th><th>对应课时行</th><th>操作</th></tr></thead>
-      <tbody>${recs.map((r,i)=>{
-        const inf=workloadLinkInfo(r,rows,teachers);
-        return `<tr data-rec="${i}"><td>${r.src==="sub"?"代课统计":"缺代课"}</td><td>${esc(inf.cls||r.cls)}</td>
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:9px;padding:10px 14px 4px">
+      ${kpi("当前在假教师",nowNames.size,"按台账起止日期实时判定","#fffbeb")}
+      ${kpi("累计记录",recs.length,"三来源合并同源")}
+      ${kpi("代课人次",subNames.size,"去重教师人数")}
+      ${kpi("涉及班级",clss.size,"1–21 班")}
+    </div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;padding:8px 14px">
+      <select id="wlLgStatus" class="searchbox" style="width:auto">
+        <option value="all"${f.status==="all"?" selected":""}>全部状态</option>
+        <option value="进行中"${f.status==="进行中"?" selected":""}>进行中</option>
+        <option value="未开始"${f.status==="未开始"?" selected":""}>未开始</option>
+        <option value="已结束"${f.status==="已结束"?" selected":""}>已结束</option>
+        <option value="未定期限"${f.status==="未定期限"?" selected":""}>未定期限</option>
+      </select>
+      <select id="wlLgView" class="searchbox" style="width:auto">
+        <option value="detail"${f.view==="detail"?" selected":""}>明细视图</option>
+        <option value="teacher"${f.view==="teacher"?" selected":""}>按教师汇总</option>
+      </select>
+      <select id="wlLgType" class="searchbox" style="width:auto"><option value="">全部假别</option>
+        ${[...new Set(recs.map(r=>String(r.type||r.reason||"").trim()).filter(Boolean))].map(t=>`<option value="${escA(t)}"${f.type===t?" selected":""}>${escA(t)}</option>`).join("")}
+      </select>
+      <select id="wlLgSrc" class="searchbox" style="width:auto"><option value="">全部来源</option>
+        ${[["manual","手动登记"],["leave","缺代课"],["sub","代课统计"]].map(([k,v])=>`<option value="${k}"${f.src===k?" selected":""}>${v}</option>`).join("")}
+      </select>
+      <input id="wlLgQ" class="searchbox" placeholder="搜索姓名 / 班级 / 科目 / 备注" value="${escA(f.q)}" style="min-width:190px">
+      <span id="wlLgCnt" class="muted" style="font-size:12px;margin-left:auto">显示 ${list.length} / ${recs.length} 条</span>
+    </div>
+    ${!recs.length?`<div class="empty" style="padding:18px"><div class="big">📝</div>暂无请假/代课记录　<button class="btn sm primary" style="margin-top:8px" data-act="wlLeaveAdd">＋ 登记第一条请假/代课</button><div class="muted" style="font-size:12px;margin-top:6px">也可上传「缺、代课统计表」或「代课统计表」自动入库</div></div>`
+    :f.view==="teacher"?`<div style="overflow:auto;max-height:360px"><table class="tb" style="min-width:680px">
+      <thead><tr><th>教师</th><th class="ctr">请假次数</th><th class="ctr">代课次数</th><th>涉及班级</th><th class="ctr">累计天数</th><th class="ctr">当前状态</th><th class="ctr">操作</th></tr></thead>
+      <tbody>${workloadLedgerSummary(list).map(s=>`<tr>
+        <td><a href="javascript:void(0)" class="wl-name" data-name="${escA(s.name)}" style="cursor:pointer;color:var(--primary,#2563eb);font-weight:600">${esc(s.name)}</a></td>
+        <td class="ctr">${s.leave}</td><td class="ctr">${s.sub}</td><td>${esc(s.cls.join("、")||"—")}</td>
+        <td class="ctr">${s.days||"—"}</td><td class="ctr">${s.now?'<span class="chip" style="background:#fef3c7;color:#b45309">在假中</span>':'<span class="muted">—</span>'}</td>
+        <td class="ctr"><button class="btn sm" data-act="wlLgFilterName" data-name="${escA(s.name)}">看明细</button></td></tr>`).join("")}
+      </tbody></table></div>`
+    :`<div style="overflow:auto;max-height:360px"><table class="tb" style="min-width:1040px">
+      <thead><tr><th>状态</th><th>请假/缺课人</th><th>假别</th><th>班级</th><th>科目（自动关联）</th><th>代课人</th><th>起止日期</th><th>来源</th><th>对应课时行</th><th>操作</th></tr></thead>
+      <tbody>${list.map(r=>{
+        const inf=workloadLinkInfo(r,rows,teachers),rg=wlRecRange(r),gi=allIdx(r);
+        const type=String(r.type||r.reason||"").trim();
+        return `<tr data-rec="${gi}"><td>${statusTag(r)}</td>
+          <td><a href="javascript:void(0)" class="wl-name" data-name="${escA(r.absent)}" style="cursor:pointer;color:var(--primary,#2563eb);font-weight:600">${esc(r.absent)}</a></td>
+          <td>${type?esc(type):"—"}</td><td>${esc(inf.cls||r.cls)}</td>
           <td>${esc(inf.subj||"—")}${!r.subj&&inf.subj?" 🤖":""}</td>
-          <td>${esc(r.absent)}</td><td>${esc(r.sub)}</td><td>${esc(r.time||"")}</td>
-          <td><span class="chip" style="background:${inf.linked?"#ecfdf5;color:#047857":"#fff7ed;color:#c2410c"}">${inf.status}</span></td>
+          <td>${r.sub?esc(r.sub):"—"}</td>
+          <td>${rg.start?(esc(rg.start)+(rg.end&&rg.end!==rg.start?" ~ "+esc(rg.end):"")):esc(r.time||"—")}</td>
+          <td>${srcName(r)}</td>
           <td><span class="wl-jump" data-a="${inf.rowA}" data-b="${inf.rowB}" style="cursor:pointer;color:var(--primary,#2563eb)">${inf.rowA>=0?"缺"+(inf.rowA+1):"—"} / ${inf.rowB>=0?"代"+(inf.rowB+1):"—"}</span></td>
-          <td><button class="btn" data-act="workloadDelRec" data-i="${i}">删除</button></td></tr>`;
-      }).join("")}</tbody></table></div>
+          <td>${r.src==="manual"?`<button class="btn sm" data-act="wlLeaveEdit" data-gid="${escA(r.gid||"")}">编辑</button> `:""}<button class="btn sm" data-act="workloadDelRec" data-i="${gi}">删除</button></td></tr>`;
+      }).join("")}</tbody></table></div>`}
   </div>`;
 }
 function workloadBindLedger(){
+  const setF=(k,v)=>{_wlLedger[k]=v;renderKeep();};
+  const ns=$("#wlLgStatus"),nv=$("#wlLgView"),nt=$("#wlLgType"),nsrc=$("#wlLgSrc"),nq=$("#wlLgQ");
+  if(ns)ns.onchange=()=>setF("status",ns.value);
+  if(nv)nv.onchange=()=>setF("view",nv.value);
+  if(nt)nt.onchange=()=>setF("type",nt.value);
+  if(nsrc)nsrc.onchange=()=>setF("src",nsrc.value);
+  if(nq){nq.onchange=()=>setF("q",nq.value);nq.onkeydown=e=>{if(e.key==="Enter"){e.preventDefault();setF("q",nq.value);}};}
   document.querySelectorAll("#wlLedger .wl-jump").forEach(el=>{
     el.onclick=()=>{
       const i=Number(el.dataset.a>=0?el.dataset.a:el.dataset.b);
       if(i<0)return;
-      const card=document.querySelectorAll("#wlCards .wl-card")[0];
       const target=document.querySelector('#wlCards .wl-row[data-idx="'+i+'"]');
       if(!target)return;
       const list=target.closest(".wl-list");if(list)list.style.display="block";
       target.scrollIntoView({block:"center",behavior:"smooth"});
       target.style.background="var(--card2,#f8fafc)";
       setTimeout(()=>target.style.background="",1800);
+    };
+  });
+  document.querySelectorAll("#wlLedger .wl-name").forEach(el=>{
+    el.onclick=()=>{
+      const nm=el.dataset.name;if(!nm)return;
+      const t=tprofRows().find(x=>teacherNormName(x.name)===teacherNormName(nm));
+      if(t&&typeof tprofPick==="function")tprofPick(tprofKeyOf(t));
+      else toast("教师主档中未找到："+nm);
     };
   });
 }
@@ -10718,6 +10861,134 @@ async function workloadSubFile(file){
     workloadRecordPreview("上传代课统计表（长时段）",recs,"workloadSubs","自动从任课表 / 课时表补科目，双侧追加代课备注");
   }catch(e){console.error(e);toast("上传失败："+((e&&e.message)||e));}
 }
+/* ===== 通用请假 / 代课登记通道（多班多代课人，落 workloadManual） ===== */
+function workloadLeaveModal(gid){
+  const manual=workloadManualRecords();
+  const group=gid?manual.filter(r=>r.gid===gid):[];
+  const first=group[0]||{};
+  const names=[...new Set((typeof tprofRows==="function"?tprofRows().map(t=>t.name):[])
+    .concat(workloadRows().map(r=>r[0])).concat(manual.map(r=>r.absent)).concat(manual.map(r=>r.sub)))].filter(Boolean)
+    .sort((a,b)=>natKey(a).localeCompare(natKey(b),"zh-CN"));
+  const subOpts=[...WORKLOAD_GAOKAO,"体育","美术","音乐","信息技术","通用技术","综合实践","日语","班主任"];
+  const rowHtml=r=>`<div class="wl-lrow" style="display:grid;grid-template-columns:78px 124px minmax(0,1fr) 30px;gap:6px;margin-bottom:6px;align-items:center">
+    <input class="wl-cls" list="wlClsDL" placeholder="班级" value="${escA(r.cls||"")}" style="padding:5px 7px">
+    <select class="wl-subj" style="padding:5px 7px">${subOpts.map(s=>`<option${workloadNormSubj(s)===workloadNormSubj(r.subj||"语文")?" selected":""}>${escA(s)}</option>`).join("")}</select>
+    <input class="wl-sub" list="wlAbsDL" placeholder="代课教师" value="${escA(r.sub||"")}" style="padding:5px 7px">
+    <button type="button" class="btn sm wl-delrow" title="删除此行">✕</button></div>`;
+  const types=["产假","病假","事假","外出学习","婚假","其他"];
+  const curType=first.type||first.reason||"产假";
+  openModal((group.length?"编辑":"")+"登记请假 / 代课",
+    `<datalist id="wlAbsDL">${names.map(n=>`<option value="${escA(n)}">`).join("")}</datalist>
+     <datalist id="wlClsDL">${Array.from({length:21},(_,i)=>`<option value="${i+1}">`).join("")}</datalist>
+     <div class="frow">
+       <div class="field"><label>请假教师 *</label><input id="wlAbs" list="wlAbsDL" placeholder="输入姓名" value="${escA(first.absent||"")}"></div>
+       <div class="field"><label>假别</label><select id="wlType">${types.map(t=>`<option${t===curType?" selected":""}>${t}</option>`).join("")}</select></div>
+       <div class="field"><label>开始日期 *</label><input id="wlStart" type="date" value="${escA(first.start||wlTodayStr())}"></div>
+       <div class="field"><label>结束日期</label><input id="wlEnd" type="date" value="${escA(first.end||"")}"></div>
+     </div>
+     <div style="margin-top:10px;font-size:12.5px;font-weight:600">涉及班级与代课教师（可多班、每班不同代课人）</div>
+     <div id="wlRowsBox" style="margin-top:6px">${(group.length?group:[{cls:"",subj:"",sub:""}]).map(rowHtml).join("")}</div>
+     <button type="button" class="btn sm" id="wlAddRow">＋ 增加一行</button>
+     <div class="field" style="margin-top:10px"><label>备注（可选）</label><input id="wlNote" placeholder="如：由教务处统筹安排" value="${escA(first.note||"")}"></div>
+     <label style="display:block;margin-top:10px;font-size:13px;cursor:pointer"><input type="checkbox" id="wlSyncNote" checked> 同时按双侧对称追加备注到课时统计表（<b>不改 G/H/I 课时算式</b>）</label>
+     <div class="muted" style="font-size:11.5px;margin-top:6px">保存后进入「请假·代课总览」，结束日期过后在假标签自动消失，无需手动改回；名单与筛选、导出同源。</div>`,
+    `<button class="btn" data-act="closeModal">取消</button><button class="btn primary" id="wlSaveLeave">保存并关联</button>`);
+  const box=document.getElementById("wlRowsBox");
+  if(box){
+    box.addEventListener("click",e=>{if(e.target.classList.contains("wl-delrow")){
+      const rows=box.querySelectorAll(".wl-lrow");
+      if(rows.length<=1)return toast("至少保留一行");
+      e.target.closest(".wl-lrow").remove();
+    }});
+    const add=document.getElementById("wlAddRow");
+    if(add)add.onclick=()=>box.insertAdjacentHTML("beforeend",rowHtml({cls:"",subj:"",sub:""}));
+  }
+  const btn=document.getElementById("wlSaveLeave");
+  if(btn)btn.onclick=async()=>{
+    const absent=teacherNormName(($("#wlAbs").value||"").trim());
+    const type=$("#wlType").value,start=$("#wlStart").value,end=$("#wlEnd").value||start;
+    const note=($("#wlNote").value||"").trim();
+    if(!absent)return toast("请填请假教师");
+    if(!start)return toast("请填开始日期");
+    if(end<start)return toast("结束日期不能早于开始日期");
+    const items=[...document.querySelectorAll("#wlRowsBox .wl-lrow")].map(b=>({
+      cls:workloadNormCls(b.querySelector(".wl-cls").value),subj:b.querySelector(".wl-subj").value,
+      sub:teacherNormName((b.querySelector(".wl-sub").value||"").trim())})).filter(x=>x.cls&&x.sub);
+    if(!items.length)return toast("请至少填一行「班级 + 代课教师」");
+    const g=group.length?(group[0].gid||"G"+uid()):"G"+uid();
+    const time=start+(end!==start?" ~ "+end:"");
+    const recs=items.map(it=>({id:uid(),gid:g,absent:absent,type:type,reason:type,start:start,end:end,
+      time:time,cls:it.cls,subj:it.subj,sub:it.sub,note:note,src:"manual"}));
+    await saveMeta("workloadManual",workloadManualRecords().filter(r=>r.gid!==g).concat(recs));
+    let hit=0;
+    if($("#wlSyncNote")&&$("#wlSyncNote").checked){
+      const ap=workloadApplyNotes(workloadRows(),recs);
+      if(ap.hit){await saveMeta("workloadRows",ap.rows);hit=ap.hit;}
+    }
+    _wlLedger.q=absent;_wlLedger.status="all";_wlLedger.view="detail";
+    closeModal();render();toast("已登记 "+recs.length+" 条请假/代课，双侧备注 "+hit+" 条");
+  };
+}
+function workloadLedgerExport(){
+  const list=workloadLedgerFiltered();
+  if(!list.length){toast("当前筛选没有记录可导出");return;}
+  try{
+    const rows=workloadRows(),teachers=(State.data&&State.data.teachers)||[];
+    const wb=XLSX.utils.book_new();
+    const head=["状态","请假/缺课人","假别","班级","科目","代课人","开始日期","结束日期","起止/时间原文","来源","备注","对应课时行"];
+    const data=list.map(r=>{
+      const inf=workloadLinkInfo(r,rows,teachers),rg=wlRecRange(r);
+      return [rg.status,r.absent,String(r.type||r.reason||""),inf.cls||r.cls,inf.subj||r.subj||"",r.sub||"",
+        rg.start,rg.end,r.time||"",r.src==="manual"?"手动登记":(r.src==="sub"?"代课统计":"缺代课"),
+        r.note||"",(inf.rowA>=0?"缺"+(inf.rowA+1):"—")+" / "+(inf.rowB>=0?"代"+(inf.rowB+1):"—")];
+    });
+    const ws=XLSX.utils.aoa_to_sheet([head,...data]);
+    ws["!cols"]=[{wch:10},{wch:12},{wch:12},{wch:8},{wch:12},{wch:12},{wch:13},{wch:13},{wch:26},{wch:12},{wch:40},{wch:14}];
+    ws["!freeze"]={xSplit:0,ySplit:1,topLeftCell:"A2",activePane:"bottomLeft",state:"frozen"};
+    ws["!autofilter"]={ref:"A1:L"+(data.length+1)};
+    XLSX.utils.book_append_sheet(wb,ws,"明细");
+    const sum=workloadLedgerSummary(list);
+    const ws2=XLSX.utils.aoa_to_sheet([["教师","请假次数","代课次数","涉及班级","累计天数","当前状态"],
+      ...sum.map(s=>[s.name,s.leave,s.sub,s.cls.join("、"),s.days||0,s.now?"在假中":"—"])]);
+    ws2["!cols"]=[{wch:12},{wch:10},{wch:10},{wch:24},{wch:10},{wch:12}];
+    ws2["!freeze"]={xSplit:0,ySplit:1,topLeftCell:"A2",activePane:"bottomLeft",state:"frozen"};
+    XLSX.utils.book_append_sheet(wb,ws2,"按教师汇总");
+    const bin=atob(XLSX.write(wb,{bookType:"xlsx",type:"base64"}));
+    const arr=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)arr[i]=bin.charCodeAt(i);
+    const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([arr],{type:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"}));
+    a.download="平昌二中请假代课总览_"+wlTodayStr().replace(/-/g,"")+".xlsx";
+    document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),3000);
+    toast("已导出请假·代课总览（"+list.length+" 条明细 / "+sum.length+" 位教师）");
+  }catch(e){console.error(e);toast("导出失败："+e.message);}
+}
+function workloadLedgerCopy(){
+  const list=workloadLedgerFiltered();
+  if(!list.length){toast("当前筛选没有记录可复制");return;}
+  const rows=workloadRows(),teachers=(State.data&&State.data.teachers)||[];
+  const head=["状态","请假/缺课人","假别","班级","科目","代课人","起止日期","来源"];
+  const lines=[head.join("\t")].concat(list.map(r=>{
+    const inf=workloadLinkInfo(r,rows,teachers),rg=wlRecRange(r);
+    return [rg.status,r.absent,String(r.type||r.reason||""),inf.cls||r.cls,inf.subj||r.subj||"",r.sub||"",
+      rg.start?(rg.start+(rg.end&&rg.end!==rg.start?" ~ "+rg.end:"")):(r.time||""),
+      r.src==="manual"?"手动登记":(r.src==="sub"?"代课统计":"缺代课")].join("\t");
+  }));
+  const txt=lines.join("\n");
+  const done=()=>toast("已复制 "+list.length+" 条请假/代课记录，可直接粘贴到微信或 Excel");
+  if(navigator.clipboard&&navigator.clipboard.writeText)navigator.clipboard.writeText(txt).then(done).catch(()=>workloadCopyFallback(txt,done));
+  else workloadCopyFallback(txt,done);
+}
+function workloadCopyFallback(txt,done){
+  const ta=document.createElement("textarea");ta.value=txt;ta.style.position="fixed";ta.style.opacity="0";
+  document.body.appendChild(ta);ta.select();try{document.execCommand("copy");done();}catch(e){toast("复制失败，请手动选择表格");}
+  ta.remove();
+}
+ACTIONS.wlLeaveAdd=()=>workloadLeaveModal("");
+ACTIONS.wlLeaveEdit=(gid)=>workloadLeaveModal(gid);
+ACTIONS.wlLedgerGo=()=>{const el=$("#wlLedger");if(el&&el.scrollIntoView)el.scrollIntoView({block:"start",behavior:"smooth"});};
+ACTIONS.wlLedgerExport=workloadLedgerExport;
+ACTIONS.wlLedgerCopy=workloadLedgerCopy;
+ACTIONS.wlLgFilterName=(name)=>{_wlLedger.q=name||"";_wlLedger.view="detail";_wlLedger.status="all";render();ACTIONS.wlLedgerGo();};
+ACTIONS.wlLeaveFor=(name)=>{_wlLedger.q=name||"";_wlLedger.view="detail";_wlLedger.status="all";go("jw","workload");setTimeout(()=>ACTIONS.wlLedgerGo(),80);};
 ACTIONS.workloadUpload=()=>{const f=$("#wlFile");if(f)f.click();};
 ACTIONS.workloadArrangeUpload=()=>{const f=$("#wlArrangeFile");if(f)f.click();};
 ACTIONS.workloadLeaveUpload=()=>{const f=$("#wlLeaveFile");if(f)f.click();};
@@ -10730,16 +11001,22 @@ ACTIONS.workloadRelink=async()=>{
   render();toast("重新关联完成：新增备注 "+ap.hit+" 条，未匹配 "+ap.miss+" 条（G/H/I 未改动）");
 };
 ACTIONS.workloadClearRecs=async()=>{
-  if(!confirm("清空缺代课 / 代课台账记录？已写入课时统计表的备注不会被删除（避免误伤手工精修）。"))return;
-  await saveMeta("workloadLeaves",null);await saveMeta("workloadSubs",null);
+  if(!confirm("清空请假 / 代课总览全部记录？已写入课时统计表的备注不会被删除（避免误伤手工精修）。"))return;
+  await saveMeta("workloadLeaves",null);await saveMeta("workloadSubs",null);await saveMeta("workloadManual",null);
   render();toast("台账已清空");
 };
 ACTIONS.workloadDelRec=async(id,el)=>{
   const i=Number(el&&el.dataset?el.dataset.i:-1);
   const recs=workloadAllRecords();if(i<0||i>=recs.length)return;
-  recs.splice(i,1);
-  await saveMeta("workloadLeaves",recs.filter(r=>r.src==="leave").map(r=>{const x=Object.assign({},r);delete x.src;return x;}));
-  await saveMeta("workloadSubs",recs.filter(r=>r.src==="sub").map(r=>{const x=Object.assign({},r);delete x.src;return x;}));
+  const r=recs[i];
+  if(r.src==="manual"){
+    const cur=workloadManualRecords().filter(x=>x.id!==r.id&&(r.gid?x.gid!==r.gid:true));
+    await saveMeta("workloadManual",cur);
+  }else{
+    const rest=recs.filter(x=>x!==r);
+    await saveMeta("workloadLeaves",rest.filter(x=>x.src==="leave").map(x=>{const o=Object.assign({},x);delete o.src;return o;}));
+    await saveMeta("workloadSubs",rest.filter(x=>x.src==="sub").map(x=>{const o=Object.assign({},x);delete o.src;return o;}));
+  }
   render();toast("已删除该条台账记录");
 };
 ACTIONS.workloadReset=async()=>{
@@ -10775,7 +11052,7 @@ ACTIONS.workloadExport=()=>{
 const TPROF_FIELDS=["name","sex","tel","idcard","birth","age","subj","cls","note","cert","office","headCls"];
 const TPROF_SEED=[["裴蕊","女","18981654987","130282198305172024","1983-05-17","43","语文","01、16","","高中语文","1楼办公室","1"],["王芷琪","女","18381804718","513022199205190744","1992-05-19","34","语文","13、19","","高中语文","5楼办公室","19"],["罗伯文","男","13547301563","513028197007230011","1970-07-23","56","语文","05、17","","高中语文","4楼办公室",""],["杜丹","女","15884963130","513028197907260048","1979-07-26","47","语文","6","","高中语文","3楼办公室",""],["赵祯祥","女","18382839687","511923199809060100","1998-09-06","28","语文","09、18","","高中语文","3楼办公室",""],["张德民","男","13980294072","513028197209149692","1972-09-14","54","语文","10、21","","高中语文","4楼办公室",""],["谢俊中","男","18111337657","51372119861028299X","1986-10-28","40","语文","15","","高中语文","4楼办公室","15"],["谭柳秀","女","15908440177","513028198112064945","1981-12-06","44","语文","02、20","","高中语文","2楼办公室","2"],["秦香莲","女","17830129005","500230199512100282","1995-12-10","30","语文","04、07","","高中语文","3楼办公室","7"],["王富安","男","18989157187","513028196802287637","1968-02-28","58","语文","12","","高中语文","4楼办公室",""],["苏昱丹","女","15882692195","513723199403261560","1994-03-26","32","语文","03、11","","高中语文","3楼办公室","11"],["苟力川","女","15754358183","513723199603260028","1996-03-26","30","语文","08、14","","高中语文","3楼办公室",""],["付旭","男","18383359207","51372119940510067X","1994-05-10","32","数学","01、08","","高中数学","3楼办公室","8"],["刘胤","男","13550469688","513723197206030035","1972-06-03","54","数学","10、17","","高中信息","4楼办公室",""],["杨华","男","13881691572","513028197506156653","1975-06-15","51","数学","6","","高中数学","1楼办公室",""],["孙洲","男","13550489950","513028197411145819","1974-11-14","51","数学","15、16","","","",""],["李实全","男","17341939894","51372319961008953x","1996-10-08","30","数学","18","","","5楼办公室",""],["夏捷","男","15908345499","513028197410105835","1974-10-10","52","数学","13、21","","高中数学","4楼办公室","13"],["余元虎","男","13882411822","511126198110204714","1981-10-20","45","数学","05、11","","高中数学","2楼办公室","5"],["杜欣容","女","13778789825","513723200211070060","2002-11-07","23","数学","20","初二","高中数学","5楼办公室",""],["杨拾","男","18008270863","51372319771216567X","1977-12-16","48","数学","12、14","","高中数学","5楼办公室","12"],["巨鸿杰","男","15196771016","513723199101209337","1991-01-20","35","数学","02、09","","高中数学","3楼办公室","9"],["潘传华","男","19930935788","513021197902155412","1979-02-15","47","数学","04、07","","高中数学","2楼办公室","4"],["王荣舒","女","18398608977","513723199303258866","1993-03-25","33","数学","03、19","","高中数学","3楼办公室",""],["刘清香","女","13568469397","513723198207147643","1982-07-14","44","英语","05，09","","高中外语","3楼办公室",""],["谢仁红","女","13551792011","513029198208070908","1982-08-07","44","英语","11、21","","高中英语","3楼办公室",""],["张颖","女","18282147408","513723200108110028","2001-08-11","25","英语","04、10、19","","","5楼办公室",""],["刘馨雅","女","18728722011","513723199908157646","1999-08-15","27","英语","01、06、20","","高中英语","5楼办公室",""],["桂花","女","18384136139","510105198010121783","1980-10-12","46","英语","15、16","","高中英语","3楼办公室",""],["李翠华","女","13219307365","513723198012254027","1980-12-25","45","英语","02、13","","高中英语","2楼办公室",""],["何玲玲","女","13678277227","513723198402120024","1984-02-12","42","英语","03、14","","高中外语","2楼办公室",""],["余兰","女","18784245959","513723198002215825","1980-02-21","46","英语","07、18","","高中外语","3楼办公室",""],["秦仕武","男","15884987555","513723197004016956","1970-04-01","56","英语","08、17","","高中英语","4楼办公室",""],["李刘溢","女","18190286188","513822200011152263","2000-11-15","25","英语","04、08、17","","","",""],["李德明","男","18981689872","511923196709095396","1967-09-09","59","物理","05、11、12、15、16","","高中物理","4楼办公室",""],["黄鹰","男","15196009362","511602198910137499","1989-10-13","37","物理","04、07、14、20、21","","","2楼办公室",""],["李昭淮","男","13778558525","510322196810150011","1968-10-15","58","物理","06、09、10","","","2楼办公室",""],["何冬见","男","13550465665","513723198512246517","1985-12-24","40","物理","01、03、18、19","","高中物理","2楼办公室","3"],["孙若男","女","15883379065","51372219980304338X","1998-03-04","28","物理","02、04、10、18、19","","","",""],["冯倩","女","15328909068","513021200008237063","2000-08-23","26","化学","02、07、11、13、21","","高中化学","5楼办公室",""],["李艳","女","19394693643","510322198511037704","1985-11-03","41","化学","03、05、14、17、18","","","2楼办公室",""],["罗杨","男","13108279791","510781199101050830","1991-01-05","35","化学","01、04、10、15、16","","高中化学","3楼办公室","10"],["黄家发","男","13568479986","513723197101250058","1971-01-25","55","化学","06、09、12、19、20","","高中化学","4楼办公室",""],["郝建君","女","17744368265","511702200012192221","2000-12-19","25","化学","08、11、14","","","",""],["周继军","男","18282717799","51372319870419183X","1987-04-19","39","生物","01、06、13、14","","初中生物","2楼办公室","6"],["徐凌云","女","13778791926","513028197208190765","1972-08-19","54","生物","10、12、21","","高中生物","3楼办公室",""],["汤莉","女","17369077044","511622200209174625","2002-09-17","24","生物","03、04、09、19、20","","高中生物","5楼办公室",""],["刘静","女","15182084666","513723198611050026","1986-11-05","40","生物","05、07、08、17、18","","高中生物","2楼办公室",""],["李宗润","女","18011477586","513723197804086805","1978-04-08","48","生物","02、11、15、16","","高中生物","2楼办公室",""],["贾孟兴","女","18715808301","510522199905254846","1999-05-25","27","生物","07","跨初一","","",""],["郎巧玲","女","13438550942","511722200004273545","2000-04-27","26","历史","21","初一","高中历史","5楼办公室",""],["沈金文","男","18784808390","513029199907216990","1999-07-21","27","历史","01、02、03、10、17","","高中历史","5楼办公室","17"],["胡昱芳","女","15328293985","513022199009086624","1990-09-08","36","历史","04、05、09、18、19","","高中历史","5楼办公室","18"],["苟敏","男","15182757789","51372319731014581X","1973-10-14","53","历史","06、07、08、16","","高中","1楼办公室",""],["丁映","男","19140800290","511923199203065177","1992-03-06","34","历史","11、12、13、14、15、20","高二","高中历史","5楼办公室","20"],["杨春林","男","18008273617","513028196805222097","1968-05-22","58","政治","14、17","","中等职业学校","4楼办公室",""],["丁双双","女","18523275512","5002342000061266325","2000-06-12","26","政治","01、02、03、19","","","5楼办公室",""],["张丽","女","18283655683","513723199707274942","1997-07-27","29","政治","07、08、09、20","","高中思想政治","5楼办公室",""],["许宏","男","15388483199","510322196909195519","1969-09-19","57","政治","11、13、18","","","5楼办公室",""],["冯丹","女","18781828606","513022198810063087","1988-10-06","38","政治","04、05、06、16","","高中思想政治","3楼办公室",""],["付玉华","女","18382820388","513723198810272721","1988-10-27","38","政治","10、12、15、21","","高中思想政治","3楼办公室",""],["袁静","女","15808276839","511921199605186526","1996-05-18","30","地理","04、05、06、07、16、19","","高中地理","5楼办公室",""],["刘光辉","男","15808277771","511324198706206831","1987-06-20","39","地理","11、12、20、21","","高中地理","5楼办公室",""],["陈力","男","17761480755","513723197109120071","1971-09-12","55","地理","08、09、10、13、18","","高中地理","4楼办公室",""],["杜玥","女","18000539947","511921200010074707","2000-10-07","26","地理","17","初一","高中地理","5楼办公室",""],["殷亮","男","18487237355","513721199101223590","1991-01-22","35","地理","01、02、03、14、15","","高中地理","4楼办公室","14"],["吴成春","男","13568451457","51132419810531233X","1981-05-31","45","体育","8、9","初一","高中体育","",""],["何力","男","13795933330","513028197406180314","1974-06-18","52","体育","15","初一","高中体育","",""],["赵洲","男","15828901790","513723198107292077","1981-07-29","45","体育","16、17、18、19、20、21","初一","高中体育","5楼办公室","21"],["李恒","男","13657616908","513028197208290096","1972-08-29","54","体育","01、02","","高中","",""],["付国","男","15882725468","513721198610124334","1986-10-12","40","体育","10、11、12、13、14","初一","高中体育","",""],["田秋岚","女","13550499966","513723198008210021","1980-08-21","46","美术","01 、02、03、04、05、06","","初中美术","",""],["郭华","男","13056498291","513028197209260411","1972-09-26","54","美术","07、08","","高中美术","",""],["张天柱","男","15983960165","51192319841019003X","1984-10-19","42","美术","08、09、16、17、18、20、21","","高中美术","",""],["范波","女","13541781199","513028197210250106","1972-10-25","54","美术","11、12、13","","高中美术","",""],["习政武","男","13981687679","513028197002245695","1970-02-24","56","美术","14、15","","高中","",""],["李青华","女","13551491616","513723198205139121","1982-05-13","44","音乐","06、07、08、09","","高中音乐","",""],["苟林","男","13568471718","513028197209210051","1972-09-21","54","音乐","10、11、12、13","","高中音乐","",""],["郭熊烈","男","18981698377","513723198911054213","1989-11-05","37","音乐","14、15、16、17","","高中音乐","",""],["彭志明","男","17311048886","513723197711263331","1977-11-26","48","音乐","18、19、20、21","","初中","",""],["陈从彬","男","13219299928","513028197403017650","1974-03-01","52","音乐","01、02、03、04、05","","高中音乐","",""],["文丽华","女","13882411771","","","","音乐","","","","",""],["李正考","男","13981671779","","","","综合实践","01、02","","","",""],["李蕾","女","13981681297","513701198310090042","1983-10-09","43","通用技术","01、02、03、04、05、06、07、08、09、10、11、12","","高中信息","",""],["刘栗君","女","18382863826","513701200012255726","2000-12-25","25","通用技术","13、14、15、16、17、18、19、20、21","高二","高中信息技术","",""],["肖敏","男","15328299929","513701199006012810","1990-06-01","36","信息技术","01、02、03、04、05、06、07、08、09","高三","高中信息技术","",""],["李宜芯","女","18382772038","513721199803284208","1998-03-28","28","信息技术","10、11、12、13、14、15、16、17、18、19、20、21","高二","初中信息技术","",""],["燕丽珊","女","18111343650","","","","信息技术","","","","",""],["杨念","女","17882702043","500228199702206561","1997-02-20","29","日语","日语1、2班","","高中日语","",""]];
 
-/* ================= v211 教师档案（年级→教师档案，仿学生档案卡） =================
+/* ================= v212 教师档案（年级→教师档案，仿学生档案卡） =================
    数据源：内置基线 TPROF_SEED（89 人，源自《高2025级教务信息表》教师信息表，按身份证并集
            补《二中教师信息表》资格证学科、《办公分布表》办公室、《班主任联系簿》班主任班级）；
            上传后存 State.meta.teacherProfiles，随「年级.json」云同步 + 届别归档。
@@ -10784,21 +11061,28 @@ const TPROF_SEED=[["裴蕊","女","18981654987","130282198305172024","1983-05-17
    - 周课时算式 / 重点班标注 / 行政职务 / 跨年级 / 缺代课备注取课时统计行（按姓名）
    - 教学表现默认完全隐藏、无任何可见入口；卡片标题姓名 2 秒内连点 3 次才展开，
      不持久化，换教师或重开自动隐藏，打印与访客视图均不带出
+   - v212：主档 status 长期身份（在职/已离职，秦仕武内置已离职）；请假状态由请假·代课总览按起止日期派生，
+     姓名按教师侧名字归一比对（杜欣荣→杜欣容 / 李燕→李艳 / 张徳民→张德民）
    - 离线版不注入本模块（教师姓名隐私扫描）
 */
 const TPROF_KEY="teacherProfiles";
 const TPROF_RECENT="tprofRecent";
+const TPROF_QUIT_SEED={"秦仕武":"已离职"};
 let _tprofTap={id:"",n:0,t:0};
 let _tprofPerfOpen=false;
 
 function tprofRows(){
   const c=metaGet(TPROF_KEY);
-  return (Array.isArray(c)&&c.length)?c:TPROF_SEED.map(r=>{
-    const o={};TPROF_FIELDS.forEach((k,i)=>o[k]=r[i]||"");return o;
+  if(Array.isArray(c)&&c.length)return c;
+  return TPROF_SEED.map(r=>{
+    const o={};TPROF_FIELDS.forEach((k,i)=>o[k]=r[i]||"");
+    o.status=TPROF_QUIT_SEED[o.name]||"在职";return o;
   });
 }
 function tprofIsCustom(){return !!(Array.isArray(metaGet(TPROF_KEY))&&metaGet(TPROF_KEY).length);}
 function tprofKeyOf(t){return String(t.idcard||"").trim().toLowerCase()||("N:"+String(t.name||""));}
+function tprofStatus(t){return String(t.status||TPROF_QUIT_SEED[t.name]||"在职");}
+function tprofIsQuit(t){return tprofStatus(t)==="已离职";}
 function tprofRecentIds(){try{return JSON.parse(localStorage.getItem(TPROF_RECENT)||"[]")||[];}catch(e){return[];}}
 function tprofRemember(id){
   if(!id)return;
@@ -10820,20 +11104,22 @@ function tprofAgeOf(t){
   if(now.getMonth()+1<Number(m[2])||(now.getMonth()+1===Number(m[2])&&now.getDate()<Number(m[3])))a--;
   return a>0?String(a):String(t.age||"");
 }
-/* 汇总一位教师在任课表 / 课时统计 / 缺代课台账中的实时关联信息 */
+/* 汇总一位教师在任课表 / 课时统计 / 请假代课总览中的实时关联信息 */
 function tprofLink(t){
-  const name=String(t.name||"").trim();
-  const wl=(typeof workloadRows==="function"?workloadRows():(typeof WORKLOAD_ROWS!=="undefined"?WORKLOAD_ROWS:[])).find(r=>r[0]===name)||null;
-  const tc=(State.data.teachers||[]).filter(r=>String(r.teacher||"").trim()===name);
+  const name=teacherNormName(t.name);
+  const wl=(typeof workloadRows==="function"?workloadRows():(typeof WORKLOAD_ROWS!=="undefined"?WORKLOAD_ROWS:[])).find(r=>teacherNormName(r[0])===name)||null;
+  const tc=(State.data.teachers||[]).filter(r=>teacherNormName(r.teacher)===name);
   let cls=[...new Set(tc.map(r=>tprofNormCls(r.cls)).filter(Boolean))];
   if(!cls.length)cls=String(t.cls||"").split(/[、,，\s]+/).map(tprofNormCls).filter(Boolean);
   const headCls=[...new Set(tc.filter(r=>r.head).map(r=>tprofNormCls(r.cls)).filter(Boolean))];
   if(!headCls.length&&t.headCls)headCls.push(tprofNormCls(t.headCls));
   const subjs=[...new Set(tc.map(r=>String(r.subject||"").trim()).filter(s=>s&&!/^班主任/.test(s)))];
   if(!subjs.length&&t.subj)subjs.push(String(t.subj).trim());
-  const leaves=(typeof workloadLeavesOf==="function"?workloadLeavesOf():(State.meta&&State.meta.workloadLeaves)||[]).filter(r=>r.absent===name||r.sub===name);
-  const subs=(typeof workloadSubsOf==="function"?workloadSubsOf():(State.meta&&State.meta.workloadSubs)||[]).filter(r=>r.absent===name||r.sub===name);
-  return{t,wl,tc,cls,headCls,subjs,leaves,subs,
+  const allRecs=typeof workloadAllRecords==="function"?workloadAllRecords():[];
+  const mine=allRecs.filter(r=>teacherNormName(r.absent)===name||teacherNormName(r.sub)===name);
+  const leaves=mine.filter(r=>r.src==="leave"),subs=mine.filter(r=>r.src==="sub");
+  const leaveNow=typeof wlRecRange==="function"?mine.filter(r=>teacherNormName(r.absent)===name&&wlRecRange(r).status==="进行中"):[];
+  return{t,wl,tc,cls,headCls,subjs,leaves,subs,records:mine,leaveNow,status:tprofStatus(t),quit:tprofIsQuit(t),
     cert:String(t.cert||""),office:String(t.office||""),
     week:wl?(workloadEval(wl[5])+workloadEval(wl[6])):null,
     expr:wl?String(wl[7]||""):"",key:wl?String(wl[8]||""):"",
@@ -10843,7 +11129,9 @@ function tprofMatched(){
   const rows=tprofRows();
   const q=String(State.tprofQ||"").trim().toLowerCase();
   const subj=String(State.tprofSubj||"");
+  const showQuit=!!State.tprofShowQuit;
   return rows.filter(t=>{
+    if(!showQuit&&tprofIsQuit(t))return false;
     if(q&&!String(t.name||"").toLowerCase().includes(q)&&!String(t.subj||"").toLowerCase().includes(q)&&!String(t.office||"").toLowerCase().includes(q))return false;
     if(subj&&tprofNormSubj(t.subj)!==subj&&!(tprofLink(t).subjs||[]).some(s=>tprofNormSubj(s)===subj))return false;
     return true;
@@ -10868,14 +11156,17 @@ function tprofPerfHtml(t,link){
     (ex.subjects||[]).forEach(subj=>{
       if(link.subjs.length&&!link.subjs.some(s=>tprofNormSubj(s)===tprofNormSubj(subj)))return;
       const res=teachBuild(ex,subj,"cls");
-      res.list.filter(x=>x.t===t.name).forEach(h=>{
+      res.list.filter(x=>teacherNormName(x.t)===teacherNormName(t.name)).forEach(h=>{
         const d=res.g&&res.g.avg!=null?h.avg-res.g.avg:null;
         out.push({exam:String(ex.name||""),date:String(ex.date||""),cls:h.cls,avg:h.avg,d:d,pass:h.pass,exc:h.exc,n:h.n,
           passYes:h.passYes,excYes:h.excYes,g:res.g});
       });
     });
   });
-  if(!out.length)return `<div class="empty" style="padding:12px"><div class="big">📄</div>暂无可按「教师对比」口径实算的教学表现（需有考试与该科任课对照）</div>`;
+  if(!out.length){
+    const hint=link.quit?"已离职，无本场教学数据":(link.leaveNow.length?"请假期间无本人授课记录":"暂无可按「教师对比」口径实算的教学表现（需有考试与该科任课对照）");
+    return `<div class="empty" style="padding:12px"><div class="big">📄</div>${esc(hint)}</div>`;
+  }
   const prev={};
   return `<div style="font-size:12.5px;font-weight:600;margin-bottom:6px">教学表现（教师对比 · 考试 × 所教班级实算）</div>
     <div style="overflow:auto"><table style="width:100%;border-collapse:collapse;font-size:12.5px">
@@ -10905,11 +11196,16 @@ function tprofCard(t){
   const name=String(t.name||"?");
   const headTxt=link.headCls.length?"班主任 · "+link.headCls.map(c=>c+"班").join("/"):"";
   const subjTxt=link.subjs.join("、")||String(t.subj||"—");
-  const tags=[tprofTag("在职","green"),headTxt?tprofTag(headTxt,"blue"):"",link.key?tprofTag("重点班任课","amber"):"",link.duty?tprofTag(link.duty,"blue"):"",link.cross?tprofTag("跨年级·"+link.cross,"amber"):""].filter(Boolean).join(" ");
+  const leaveNow=link.leaveNow||[];
+  const leaveTag=leaveNow.length?tprofTag((leaveNow[0].type||leaveNow[0].reason||"请假")+"中 · 至 "+
+    (wlRecRange(leaveNow[0]).end||leaveNow[0].end||leaveNow[0].time||""),"amber"):"";
+  const tags=[tprofTag(link.quit?"已离职":"在职",link.quit?"gray":"green"),
+    leaveTag,headTxt?tprofTag(headTxt,"blue"):"",link.key?tprofTag("重点班任课","amber"):"",
+    link.duty?tprofTag(link.duty,"blue"):"",link.cross?tprofTag("跨年级·"+link.cross,"amber"):""].filter(Boolean).join(" ");
   const clsChips=link.cls.length?link.cls.map(c=>tprofTag(c+"班"+(WORKLOAD_KEY_CLS.includes(Number(c))?" · 重点":""),WORKLOAD_KEY_CLS.includes(Number(c))?"amber":"gray")).join(""):`<span class="muted">—</span>`;
-  const noteCnt=link.leaves.length+link.subs.length;
+  const noteCnt=link.records.length;
   let noteLatest="";
-  const allNotes=link.leaves.concat(link.subs).sort((a,b)=>String(b.time||b.date||"").localeCompare(String(a.time||a.date||"")));
+  const allNotes=link.records.slice().sort((a,b)=>String(b.time||b.date||"").localeCompare(String(a.time||a.date||"")));
   if(allNotes.length)noteLatest="最近："+String(allNotes[0].time||allNotes[0].date||"")+" "+escA(String(allNotes[0].cls||""))+"班 "+escA(String(allNotes[0].absent||""))+"→"+escA(String(allNotes[0].sub||""));
   return `<div id="tprofCard" class="card" style="padding:12px 16px">
     <div style="display:flex;align-items:center;gap:10px">
@@ -10945,9 +11241,11 @@ function tprofCard(t){
     <div style="margin-top:9px;font-size:12.5px;color:#334155;display:flex;align-items:center;gap:8px;flex-wrap:wrap">
       <b style="font-weight:600">关联工作</b>
       <span class="tag" style="border-radius:999px;padding:2px 9px;font-size:11px;background:#f8fafc;border:1px solid #e2e8f0">课时 ${link.week!=null?link.week+" 节/周":"—"}</span>
-      <span class="tag" style="border-radius:999px;padding:2px 9px;font-size:11px;background:#f8fafc;border:1px solid #e2e8f0">缺代课 ${noteCnt} 条</span>
+      <span class="tag" style="border-radius:999px;padding:2px 9px;font-size:11px;background:#f8fafc;border:1px solid #e2e8f0">请假/代课 ${noteCnt} 条</span>
       <span class="tag" style="border-radius:999px;padding:2px 9px;font-size:11px;background:#f8fafc;border:1px solid #e2e8f0">监考 — 次</span>
       <span class="tag" style="border-radius:999px;padding:2px 9px;font-size:11px;background:#f8fafc;border:1px solid #e2e8f0">教研 — 条</span>
+      <button class="btn sm" data-act="wlLeaveFor" data-name="${escA(name)}" title="查看该教师请假/代课记录或新增登记">＋ 登记 / 查看请假</button>
+      ${leaveNow.length?`<span style="font-size:11.5px;color:#b45309">当前在假，代课：${esc(leaveNow.map(r=>r.cls+"班"+r.sub).join("、"))}</span>`:""}
       <span style="flex:1"></span>
       <span style="color:#64748b;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:340px;font-size:11.5px">${noteLatest||"暂无记录"}</span>
     </div>
@@ -10961,15 +11259,19 @@ function tprofileView(){
   const sel=State.tprofSel?rows.find(t=>tprofKeyOf(t)===State.tprofSel):null;
   const auto=(!State.tprofSel&&matched.length===1)?matched[0]:sel;
   const recent=tprofRecentIds().map(id=>rows.find(t=>tprofKeyOf(t)===id)).filter(Boolean).filter(t=>!auto||tprofKeyOf(t)!==tprofKeyOf(auto));
-  const chips=q?matched:(subj?matched:rows.filter(t=>tprofNormSubj(t.subj)===subj||tprofLink(t).subjs.some(s=>tprofNormSubj(s)===subj)));
+  const chips=matched;
+  const quitN=rows.filter(tprofIsQuit).length;
   const chipLabel=q?(subj||"全部学科")+"匹配 · "+chips.length+" 人：" :(subj?subj+"名单 · "+chips.length+" 人：" :"教师名单 · "+chips.length+" 人：");
-  return `<div class="card"><h3>👩‍🏫 教师档案<span class="sub">输姓名调阅 · 主档 ${rows.length} 人</span><span class="spacer"></span>
+  return `<div class="card"><h3>👩‍🏫 教师档案<span class="sub">输姓名调阅 · 主档 ${rows.length} 人${quitN?"（已离职 "+quitN+"）":""}</span><span class="spacer"></span>
     <select class="searchbox" id="tprofSubj" style="max-width:120px"><option value="">全部学科</option>${tprofSubjList().map(s=>`<option value="${escA(s)}"${subj===s?" selected":""}>${escA(s)}</option>`).join("")}</select>
+    <button class="btn sm primary" data-act="wlLeaveAdd">＋ 登记请假/代课</button>
+    <button class="btn sm" data-act="wlLedgerGo">📋 请假·代课总览</button>
     <button class="btn sm primary" data-act="tprofUpload">📥 上传教师信息表</button>
     ${tprofIsCustom()?`<button class="btn sm" data-act="tprofReset">↩ 恢复内置基线</button>`:""}
     <a href="javascript:void(0)" data-go="set" data-sub="upload" style="font-size:12px;color:var(--blue)">📥 批量导入入口 →</a></h3>
-    <div class="notice blue" style="margin:8px 0">主档来自《高2025级教务信息表》（89 人），按身份证并集补资格证学科、办公室与班主任；任教班级取「教师任课」实时对照，周课时与重点班/行政职务/缺代课取「课时统计」。</div>
-    <div style="display:flex;gap:8px;margin-bottom:10px"><input id="tprofQ" placeholder="输入教师姓名 / 学科 / 办公室" value="${escA(q)}" style="max-width:280px">
+    <div class="notice blue" style="margin:8px 0">主档来自《高2025级教务信息表》（89 人），按身份证并集补资格证学科、办公室与班主任；任教班级取「教师任课」实时对照，周课时与重点班/行政职务/缺代课取「课时统计」；在假状态由「请假·代课总览」按起止日期自动派生，<b>已离职教师默认不列名册</b>（可勾选显示）。</div>
+    <div style="display:flex;gap:8px;margin-bottom:10px;align-items:center"><input id="tprofQ" placeholder="输入教师姓名 / 学科 / 办公室" value="${escA(q)}" style="max-width:280px">
+    <label style="font-size:12.5px;cursor:pointer;user-select:none;white-space:nowrap"><input type="checkbox" id="tprofShowQuit"${State.tprofShowQuit?" checked":""}> 显示已离职</label>
     ${(q||State.tprofSel||subj)?`<button class="btn sm" data-act="tprofClear" title="清空搜索与选中">✕ 清空</button>`:""}
     <span class="muted" style="align-self:center">${q?chips.length+" 人匹配":""}</span></div>
     ${recent.length?tprofChipRow("🕘 最近查看：",recent,auto&&tprofKeyOf(auto),true):""}
@@ -11036,11 +11338,11 @@ ACTIONS.tprofPrint=()=>{
 /* 单人编辑 / 新增 */
 function tprofEditModal(t){
   const isNew=!t;
-  const o=t||{name:"",sex:"",tel:"",idcard:"",birth:"",subj:"",cls:"",note:"",cert:"",office:"",headCls:""};
-  const fld=[["name","姓名",1],["sex","性别",0],["tel","联系电话",0],["idcard","身份证号码",0],["birth","出生年月（YYYY-MM-DD）",0],["subj","任教科目",0],["cls","任课班级（如 01、16）",0],["cert","教师资格证学科/学段",0],["office","办公室位置",0],["headCls","班主任班级",0],["note","备注",0]];
+  const o=t||{name:"",sex:"",tel:"",idcard:"",birth:"",subj:"",cls:"",note:"",cert:"",office:"",headCls:"",status:"在职"};
+  const fld=[["name","姓名",1],["status","在职状态（在职 / 已离职）",0],["sex","性别",0],["tel","联系电话",0],["idcard","身份证号码",0],["birth","出生年月（YYYY-MM-DD）",0],["subj","任教科目",0],["cls","任课班级（如 01、16）",0],["cert","教师资格证学科/学段",0],["office","办公室位置",0],["headCls","班主任班级",0],["note","备注",0]];
   openModal((isNew?"新增":"编辑")+"教师档案",
-    `<div class="frow">${fld.map(([k,label,req])=>`<div class="field"><label>${esc(label)}</label><input id="tpf_${k}" value="${escA(o[k]||"")}"${req?" required":""}></div>`).join("")}</div>
-     <div class="notice" style="margin-top:8px">身份证是教师唯一标识；改名请同步核对「教师任课」与「课时统计」，本面板只改主档。</div>`,
+    `<div class="frow">${fld.map(([k,label,req])=>`<div class="field"><label>${esc(label)}</label><input id="tpf_${k}" value="${escA(o[k]||(k==="status"?"在职":""))}"${req?" required":""}></div>`).join("")}</div>
+     <div class="notice" style="margin-top:8px">身份证是教师唯一标识；<b>已离职</b>是长期身份，标后默认不列名册但保留档案可查；<b>请假</b>请在「请假·代课总览」登记，不写主档。改名请同步核对「教师任课」与「课时统计」，本面板只改主档。</div>`,
     `<button class="btn" data-act="closeModal">取消</button><button class="btn primary" id="tpfSave">保存</button>`);
   const btn=document.getElementById("tpfSave");
   if(btn)btn.onclick=async()=>{
@@ -11141,6 +11443,7 @@ ACTIONS.tprofUploadFile=async(file)=>{
 document.addEventListener("change",e=>{
   if(e.target.id==="tprofFile"&&e.target.files&&e.target.files[0]){ACTIONS.tprofUploadFile(e.target.files[0]);e.target.value="";}
   if(e.target.id==="tprofSubj"){State.tprofSubj=e.target.value;State.tprofSel="";_tprofPerfOpen=false;renderKeep();}
+  if(e.target.id==="tprofShowQuit"){State.tprofShowQuit=e.target.checked;renderKeep();}
 });
 
 /* ==================== v79 一键生成汇报 PPT（浏览器内直接出，无AI） ==================== */
@@ -11428,7 +11731,7 @@ const Sync={
   EX_ARC_APP:"teacherBoardExamsArc",
   CH:[
     {key:"cfg",file:"配置.json",app:"tbCfg",meta:["settings","periods","seededClsSched","seededTeachers"],stores:[],label:"配置"},
-    {key:"jd",file:"年级.json",app:"tbJd",meta:["kbKid","kbCombo","kbDef","workloadRows","workloadLeaves","workloadSubs","teacherProfiles"],stores:["students","transfers","teachers","examplan","invigilate"],label:"年级"},
+    {key:"jd",file:"年级.json",app:"tbJd",meta:["kbKid","kbCombo","kbDef","workloadRows","workloadLeaves","workloadSubs","workloadManual","teacherProfiles"],stores:["students","transfers","teachers","examplan","invigilate"],label:"年级"},
     {key:"ex",file:"成绩数据.json",app:"teacherBoardExams",stores:["exams"],mode:"replace",label:"成绩"},
     {key:"cls",file:"班级.json",app:"tbCls",meta:["classSched","mySched","weekend","commMigrated"],stores:["duties","activities","contacts"],label:"班级"},
     {key:"jks",file:"教科室.json",app:"tbJks",meta:[],stores:["projects","projTasks","docs","archive","achievements","jyacts","files"],label:"教科室"},
