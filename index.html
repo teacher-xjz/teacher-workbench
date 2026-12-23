@@ -426,7 +426,7 @@ break;case"<bookViews":;case"<bookViews>":;case"</bookViews>":break;case"<workbo
 window.ensurePptx=()=>new Promise((res,rej)=>{if(window.PptxGenJS)return res();const s=document.createElement("script");s.src="pptxgen.bundle.js";s.onload=()=>window.PptxGenJS?res():rej(new Error("组件异常"));s.onerror=()=>rej(new Error("未找到 pptxgen.bundle.js（PPT 组件需与页面同目录）"));document.head.appendChild(s);});</script>
 <script>
 "use strict";
-window.APP_VERSION="v219";
+window.APP_VERSION="v220";
 "use strict";
 /* ================= 工具 ================= */
 /* 版本号：由 build.py 注入 window.APP_VERSION，显示在顶栏标题下方 */
@@ -12217,7 +12217,39 @@ ACTIONS.invigCfgSave=async()=>{
   render();toast("名称已保存");
 };
 ACTIONS.invigMode=(id,btn)=>{State.invigMode=btn.dataset.mode||"all";renderKeep();};
-ACTIONS.invigSwapRound=(id,btn)=>{State.invigRound=Number(btn.dataset.r)||1;renderKeep();};
+/* 轮次日期清单里的「换人」：直接打开该轮 21 室换人面板，保存即改台账 */
+ACTIONS.invigSwapRound=(id,btn)=>{
+  const r=Number(btn&&btn.dataset&&btn.dataset.r)||1;
+  const plan=invigFinalPlan(),g=plan.rounds[r-1],src=plan.src;
+  const recs=invigWeekLedger().filter(x=>Number(x.round)===r);
+  if(!g)return toast("第 "+r+" 轮不存在");
+  if(!recs.length)return toast("第 "+r+" 轮尚未排定，请先点「排定」按钮");
+  const cands=src.roster.filter(n=>!src.exemptSet.has(n)).sort((a,b)=>natKey(a).localeCompare(natKey(b),"zh-CN"));
+  const rows=g.rows.map(row=>{
+    const cur=(row.teacher||"");
+    const opts=cands.concat(cur&&!cands.includes(cur)?[cur]:[]);
+    return `<tr><td style="text-align:center">${esc(row.cls)}班</td><td>${esc(row.subj||"—")}</td>
+      <td><select class="isrSel" data-c="${escA(row.cls)}" style="width:100%;max-width:220px">
+        ${opts.map(n=>`<option value="${escA(n)}"${n===cur?" selected":""}>${esc(n)}</option>`).join("")}
+      </select></td></tr>`;
+  }).join("");
+  openModal("第 "+r+" 轮换人（"+invigDateLabel(invigRoundDates()[r-1])+"）",
+    `<div class="notice blue">逐室调整本轮监考教师，<b>只改第 ${r} 轮</b>，不影响其余轮次；保存后直接更新监考台账，导出与教师卡片同步生效。</div>
+     <div style="max-height:400px;overflow:auto"><table class="tb"><thead><tr><th>考室</th><th>学科</th><th>监考教师</th></tr></thead><tbody>${rows}</tbody></table></div>`,
+    `<button class="btn" data-act="closeModal">取消</button><button class="btn primary" id="isrSave">💾 保存本轮换人</button>`);
+  $("#isrSave").onclick=async()=>{
+    let n=0;
+    for(const sel of [...document.querySelectorAll("#modalBox .isrSel")]){
+      const c=sel.dataset.c,name=sel.value;
+      const rec=recs.find(x=>String(x.cls)===c);
+      if(!rec||!name||name===rec.teachers)continue;
+      const old=rec.teachers||"";
+      await putRec("invigilate",Object.assign({},rec,{teachers:name,note:"换人："+old+"→"+name}));
+      n++;
+    }
+    closeModal();State.invigRound=r;render();toast(n?"已更新 "+n+" 个考室（台账已同步）":"未作改动");
+  };
+};
 /* 轮次日期清单：改某一次周练时间、增删轮内日期、增删轮次 */
 ACTIONS.invigDatesModal=(id,btn)=>{
   const focus=Number(btn&&btn.dataset&&btn.dataset.r)||0,ds=invigRoundDates();
