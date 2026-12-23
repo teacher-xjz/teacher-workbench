@@ -425,7 +425,7 @@ break;case"<bookViews":;case"<bookViews>":;case"</bookViews>":break;case"<workbo
 window.ensurePptx=()=>new Promise((res,rej)=>{if(window.PptxGenJS)return res();const s=document.createElement("script");s.src="pptxgen.bundle.js";s.onload=()=>window.PptxGenJS?res():rej(new Error("组件异常"));s.onerror=()=>rej(new Error("未找到 pptxgen.bundle.js（PPT 组件需与页面同目录）"));document.head.appendChild(s);});</script>
 <script>
 "use strict";
-window.APP_VERSION="v212";
+window.APP_VERSION="v213";
 "use strict";
 /* ================= 工具 ================= */
 /* 版本号：由 build.py 注入 window.APP_VERSION，显示在顶栏标题下方 */
@@ -829,8 +829,8 @@ function crudView(store,cfg,opts){
 function crudBody(store,cfg,q,opts){
   opts=opts||{};
   q=(q!==undefined?q:(State["q_"+store]||"")).toLowerCase();
-  let rows=State.data[store].slice();
-  if(q){rows=rows.filter(r=>cfg.fields.some(f=>String(r[f.k]||"").toLowerCase().includes(q)));}
+  let rows=opts.rows?opts.rows.slice():State.data[store].slice();
+  if(q&&!opts.rows){rows=rows.filter(r=>cfg.fields.some(f=>String(r[f.k]||"").toLowerCase().includes(q)));}
   if(store==="students"&&opts.cls){rows=rows.filter(r=>String(r.cls||"")===opts.cls);}
   else if(store==="students"&&State.f_students){rows=rows.filter(r=>String(r.cls||"")===State.f_students);}
   /* v119/v158 标签筛选：多选任一命中（__none=无标签，与标签类 OR 组合） */
@@ -6753,16 +6753,220 @@ function jwPlan(){
   return `<div class="card">${crudView("examplan",Object.assign({},CRUDCFG.examplan,{title:"考试日程"}))}</div>
   <div class="card">${crudView("invigilate",Object.assign({},CRUDCFG.invigilate,{title:"监考安排"}))}</div>`;
 }
-/* ---- 任课对照（独立页） ---- */
+/* ================= v213 任课对照表：三视角（按班看 / 按教师看 / 明细表）+ 一致性体检 =================
+   权威源仍为 State.data.teachers（班级+科目+教师），不动同步协议、不改统计口径；
+   教师档案 / 教师维度对比 / 教学表现 / 请假代课关联 / 数据包导出 均实时读取本表，改一处即全局跟随。 */
+const TMAP_SUBJ_ORDER=["语文","数学","外语","物理","化学","生物","历史","政治","地理","班主任（无任课科目）"];
+function tmapSubjCmp(a,b){
+  const ia=TMAP_SUBJ_ORDER.indexOf(String(a||"").trim()),ib=TMAP_SUBJ_ORDER.indexOf(String(b||"").trim());
+  return (ia<0?99:ia)-(ib<0?99:ib)||natKey(a||"").localeCompare(natKey(b||""),"zh-CN");
+}
+function tmapClsCmp(a,b){
+  const na=Number(String(a||"").replace(/班$/,"")),nb=Number(String(b||"").replace(/班$/,""));
+  return (!isNaN(na)&&!isNaN(nb))?(na-nb):natKey(a||"").localeCompare(natKey(b||""),"zh-CN");
+}
+function tmapNormCls(c){return String(c||"").trim().replace(/班$/,"").replace(/^0+/,"");}
+function tmapNormName(n){return typeof teacherNormName==="function"?teacherNormName(n):String(n||"").trim();}
+function tmapNormSubj(s){return typeof workloadNormSubj==="function"?workloadNormSubj(s):normSubj(String(s||"").trim());}
+function tmapSubjOrder(list){
+  const cnt={};(list||[]).forEach(r=>{const s=String(r.subject||"").trim();if(s)cnt[s]=(cnt[s]||0)+1;});
+  return TMAP_SUBJ_ORDER.filter(s=>cnt[s]).concat(Object.keys(cnt).filter(s=>!TMAP_SUBJ_ORDER.includes(s)).sort((a,b)=>cnt[b]-cnt[a]||tmapSubjCmp(a,b)));
+}
+function tmapFiltered(){
+  const q=String(State.q_teachers||"").trim().toLowerCase(),clsF=String(State.tmapCls||""),subjF=String(State.tmapSubj||"");
+  return (State.data.teachers||[]).filter(t=>{
+    if(clsF&&tmapNormCls(t.cls)!==tmapNormCls(clsF))return false;
+    if(subjF&&tmapNormSubj(t.subject)!==tmapNormSubj(subjF))return false;
+    if(q&&!String(t.teacher||"").toLowerCase().includes(q)&&!String(t.cls||"").toLowerCase().includes(q)&&!String(t.subject||"").toLowerCase().includes(q))return false;
+    return true;
+  });
+}
+function tmapHeadNameOf(cls,rows){
+  const mine=(rows||[]).filter(t=>tmapNormCls(t.cls)===tmapNormCls(cls));
+  const hit=mine.find(t=>t.head&&String(t.subject||"").trim()!=="班主任（无任课科目）")||mine.find(t=>t.head);
+  return hit?String(hit.teacher||""):"";
+}
+function tmapProfBtn(name,extra){
+  return `<a href="javascript:void(0)" data-act="tmapProf" data-name="${escA(name)}" title="查看教师档案卡" style="color:var(--blue,#2563eb);cursor:pointer;font-weight:500">${esc(name)}</a>${extra||""}`;
+}
+function tmapClsCards(rows){
+  const byCls={};
+  rows.forEach(t=>{const c=tmapNormCls(t.cls);if(!c)return;(byCls[c]=byCls[c]||[]).push(t);});
+  const clss=Object.keys(byCls).sort(tmapClsCmp);
+  if(!clss.length)return `<div class="empty"><div class="big">📋</div>没有符合条件的任课记录，试试清空筛选条件</div>`;
+  const ro=visitorView&&visitorView();
+  return `<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(255px,1fr));gap:10px">
+    ${clss.map(c=>{
+      const list=byCls[c].slice().sort((a,b)=>tmapSubjCmp(a.subject,b.subject)||natKey(a.teacher).localeCompare(natKey(b.teacher),"zh-CN"));
+      const head=tmapHeadNameOf(c,State.data.teachers);
+      const uniq=new Set(list.map(t=>tmapNormName(t.teacher)));
+      return `<div style="background:var(--card2,#f8fafc);border:0.5px solid var(--line,#e2e8f0);border-radius:10px;padding:10px 12px;min-width:0">
+        <div style="display:flex;align-items:center;gap:7px;flex-wrap:wrap;padding-bottom:7px;margin-bottom:7px;border-bottom:0.5px solid var(--line,#e2e8f0)">
+          <span style="font-size:15px;font-weight:700;color:var(--primary,#2563eb)">${esc(c)}班</span>
+          ${head?`<span style="font-size:11px;padding:1px 8px;border-radius:99px;background:#fef3c7;color:#92400e;border:0.5px solid #fde68a">班主任 ${esc(head)}</span>`:""}
+          <span style="flex:1"></span>
+          ${ro?"":`<button class="btn sm" data-act="tmapEditCls" data-cls="${escA(c)}" title="编辑本班任课与本班班主任" style="padding:2px 8px">编辑本班</button>`}
+        </div>
+        <div style="display:grid;grid-template-columns:38px 1fr;gap:3px 8px;align-items:center;font-size:12.5px">
+          ${list.map(t=>{
+            const nm=String(t.teacher||"").trim(),isHead=head&&tmapNormName(nm)===tmapNormName(head);
+            return `<span style="color:var(--muted,#64748b)">${esc(String(t.subject||"").replace(/（无任课科目）/,""))}</span>
+              <span style="min-width:0">${tmapProfBtn(nm||"—",isHead?'<span style="color:#d97706;margin-left:4px" title="班主任">★</span>':"")}${t.note?`<span style="color:var(--muted,#94a3b8);font-size:11px;margin-left:5px" title="${escA(t.note)}">${esc(String(t.note).slice(0,10))}</span>`:""}</span>`;
+          }).join("")}
+        </div>
+        <div style="margin-top:8px;padding-top:6px;border-top:0.5px dashed var(--line,#e2e8f0);color:var(--muted,#64748b);font-size:11.5px">${list.length} 科 · ${uniq.size} 位教师</div>
+      </div>`;
+    }).join("")}
+  </div>`;
+}
+function tmapTeaCards(rows){
+  const byTea={};
+  rows.forEach(t=>{
+    const nm=tmapNormName(t.teacher);if(!nm)return;
+    (byTea[nm]=byTea[nm]||[]).push(t);
+  });
+  const names=Object.keys(byTea).sort((a,b)=>byTea[b].length-byTea[a].length||natKey(a).localeCompare(natKey(b),"zh-CN"));
+  if(!names.length)return `<div class="empty"><div class="big">📋</div>没有符合条件的任课记录，试试清空筛选条件</div>`;
+  return `<div style="display:flex;flex-direction:column;gap:8px">
+    ${names.map(nm=>{
+      const list=byTea[nm].slice().sort((a,b)=>tmapClsCmp(a.cls,b.cls)||tmapSubjCmp(a.subject,b.subject));
+      const subjs=[...new Set(list.map(t=>tmapNormSubj(t.subject)).filter(s=>s&&!/^班主任/.test(s)))];
+      const headCls=[...new Set(list.filter(t=>t.head).map(t=>tmapNormCls(t.cls)))];
+      return `<div style="background:var(--card2,#f8fafc);border:0.5px solid var(--line,#e2e8f0);border-radius:10px;padding:9px 12px">
+        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+          ${tmapProfBtn(nm)}
+          <span style="color:var(--muted,#64748b);font-size:12px">${esc(subjs.join(" / ")||"—")} · ${list.length} 个班${headCls.length?" · 班主任 "+esc(headCls.join("、"))+"班":""}</span>
+        </div>
+        <div style="display:flex;gap:5px;flex-wrap:wrap;margin-top:7px">
+          ${list.map(t=>`<span style="border:0.5px solid var(--line,#e2e8f0);border-radius:99px;padding:1px 9px;font-size:12px;background:var(--card,#fff)"><a href="javascript:void(0)" data-act="tmapViewCls" data-cls="${escA(t.cls)}" style="color:inherit;text-decoration:none" title="切到按班看并定位 ${escA(t.cls)}班">${esc(tmapNormCls(t.cls))}班 ${esc(String(t.subject||"").replace(/（无任课科目）/,""))}</a></span>`).join("")}
+        </div>
+      </div>`;
+    }).join("")}
+  </div>`;
+}
 function jwTmap(){
-  return `<div class="card"><h3>👩‍🏫 班级任课教师对照表<span class="sub">用于"教师维度对比"；批量导入入口在「设置→资料上传」</span><span class="spacer"></span>
+  const view=State.tmapView||"cls",rows=tmapFiltered();
+  const all=State.data.teachers||[],clss=[...new Set(all.map(t=>tmapNormCls(t.cls)).filter(Boolean))].sort(tmapClsCmp);
+  const subjs=tmapSubjOrder(all),ro=visitorView&&visitorView();
+  const vbtn=(v,label)=>`<button class="btn sm${view===v?" primary":""}" data-act="tmapView" data-v="${v}" style="padding:4px 11px">${label}</button>`;
+  const body=view==="tea"?tmapTeaCards(rows):view==="raw"
+    ?crudBody("teachers",Object.assign({},CRUDCFG.teachers,{sort:(a,b)=>tmapClsCmp(a.cls,b.cls)||tmapSubjCmp(a.subject,b.subject)||natKey(a.teacher).localeCompare(natKey(b.teacher),"zh-CN")}),String(State.q_teachers||""),{rows:rows})
+    :tmapClsCards(rows);
+  return `<div class="card"><h3>👩‍🏫 班级任课教师对照表<span class="sub">唯一权威源 · 改一处同步教师档案 / 成绩对比 / 数据包</span><span class="spacer"></span>
+    ${ro?"":`<button class="btn" data-act="tmapCheck">🔍 一致性体检</button>
     <button class="btn" data-act="headSetup">👨‍👩‍👧 班主任设置</button>
     <button class="btn" data-act="teachersDedupe">🧹 一键去重</button>
-    <a href="javascript:void(0)" data-go="set" data-sub="upload" style="font-size:12px;color:var(--blue)">📋 批量粘贴导入 →</a></h3>
-    <div class="notice blue"><b>怎么调整任课？</b>每行 = 一个「班级+科目」的任课教师。<b>教师请假由他人代课，请到「年级→课时统计」上传缺代课/代课表登记双侧台账，不要改这里的教师姓名</b>——临时代课写死进任课对照会让教师档案、教师对比与成绩数据包口径漂移。长期任课变动才在此编辑，或用「设置→资料上传→教师任课」批量粘贴导入（原位更新，不产生重复，教师换人才清班主任勾选）；也可在「年级→课时统计」直接上传《教师任课安排表》矩阵。发现重复记录点「一键去重」。设置班主任用「班主任设置」，一个面板全班选完。<b>只当班主任、不任文化课的教师</b>（如体育班班主任）：点下方「手动增加教师」，科目选「班主任（无任课科目）」并勾选班主任即可。</div>
-    ${crudBody("teachers",CRUDCFG.teachers)}
-    <div style="margin-top:10px"><button class="btn primary" data-act="crudAdd" data-store="teachers">➕ 手动增加教师</button><span class="muted" style="margin-left:10px">体育班班主任等无文化课科目的教师也可录入：科目选「班主任（无任课科目）」</span></div></div>`;
+    <a href="javascript:void(0)" data-go="set" data-sub="upload" style="font-size:12px;color:var(--blue)">📋 批量粘贴导入 →</a>`}</h3>
+    <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:8px 10px;margin-bottom:10px;background:var(--card2,#f8fafc);border:0.5px solid var(--line,#e2e8f0);border-radius:8px">
+      <select id="tmapClsF" class="searchbox" style="max-width:126px"><option value="">全部班级</option>${clss.map(c=>`<option value="${escA(c)}"${String(State.tmapCls||"")===c?" selected":""}>${esc(c)}班</option>`).join("")}</select>
+      <select id="tmapSubjF" class="searchbox" style="max-width:126px"><option value="">全部科目</option>${subjs.map(s=>`<option value="${escA(s)}"${String(State.tmapSubj||"")===s?" selected":""}>${esc(s)}</option>`).join("")}</select>
+      <input class="searchbox" placeholder="搜教师姓名 / 班级 / 科目" value="${escA(State.q_teachers||"")}" data-search="teachers" style="flex:1;min-width:150px">
+      <span style="display:inline-flex;gap:4px">${vbtn("cls","按班看")}${vbtn("tea","按教师看")}${vbtn("raw","明细表")}</span>
+    </div>
+    <details style="margin-bottom:10px"><summary style="cursor:pointer;color:var(--blue,#2563eb);font-size:12.5px">怎么调整任课？（长期变动改这里，请假代课不要改这里）</summary>
+      <div class="notice blue" style="margin-top:6px">每行 = 一个「班级+科目」的任课教师。<b>教师请假由他人代课，请到「年级→课时统计」上传缺代课/代课表或登记请假代课，不要改这里的教师姓名</b>——临时代课写死进任课对照会让教师档案、教师对比与成绩数据包口径漂移。长期任课变动点班卡「编辑本班」，或用「设置→资料上传→教师任课」批量粘贴导入（原位更新，不产生重复，教师换人才清班主任勾选）；也可在「年级→课时统计」上传《教师任课安排表》矩阵。<b>教师姓名错字</b>到「年级→数据导出与纠错→名字纠错规则」一处登记全库归一；<b>只当班主任、不任文化课的教师</b>（如体育班班主任）点下方「手动增加教师」，科目选「班主任（无任课科目）」并勾选班主任。发现重复记录点「一键去重」；改完可点「一致性体检」核对课时统计口径（只提示不擅改公式）。</div>
+    </details>
+    ${body}
+    ${ro?"":`<div style="margin-top:10px;display:flex;align-items:center;gap:10px;flex-wrap:wrap"><button class="btn primary" data-act="crudAdd" data-store="teachers">➕ 手动增加教师</button><span class="muted">共 ${all.length} 条任课 · ${clss.length} 个班 · ${new Set(all.map(t=>tmapNormName(t.teacher))).size} 位教师${rows.length!==all.length?`（当前筛选 ${rows.length} 条）`:""}</span></div>`}</div>`;
 }
+/* 教师档案卡「📋 任课表」：带姓名定位到按班看，改一处同步全局 */
+ACTIONS.tmapFromProf=(btn)=>{
+  State.q_teachers=String(btn.dataset.name||"").trim();
+  State.tmapCls="";State.tmapSubj="";State.tmapView="cls";
+  go("jw","tmap");
+};
+ACTIONS.tmapView=(btn)=>{State.tmapView=btn.dataset.v||"cls";renderKeep();};
+ACTIONS.tmapViewCls=(btn)=>{State.tmapCls=String(btn.dataset.cls||"");State.tmapView="cls";renderKeep();};
+ACTIONS.tmapProf=(btn)=>{
+  const name=String(btn.dataset.name||"").trim();if(!name)return;
+  const nn=tmapNormName(name),list=tprofRows();
+  const t=list.find(x=>tmapNormName(x.name)===nn)||list.find(x=>String(x.name||"").includes(name));
+  if(!t)return toast("教师主档中未找到："+name);
+  go("jw","tprofile");ACTIONS.tprofPick(tprofKeyOf(t));
+};
+/* 班卡编辑：一个弹窗改完本班全部科目＋唯一班主任，写回同一张 teachers 表 */
+ACTIONS.tmapEditCls=(btn)=>{
+  const cls=tmapNormCls(btn.dataset.cls);if(!cls)return;
+  const list=(State.data.teachers||[]).filter(t=>tmapNormCls(t.cls)===cls).sort((a,b)=>tmapSubjCmp(a.subject,b.subject));
+  const head=tmapHeadNameOf(cls,State.data.teachers);
+  const names=[...new Set(list.map(t=>String(t.teacher||"").trim()).filter(Boolean))];
+  const subjOpts=[...settings().subjects,"班主任（无任课科目）"];
+  const rowHtml=(t,i)=>`<div class="frow tmapEr" data-i="${i}" style="align-items:center;gap:6px;margin-bottom:5px">
+    <div class="field" style="flex:.9;margin:0">${t?`<input value="${escA(t.subject||"")}" readonly style="background:var(--muted,#f1f5f9)">`:`<select class="tmapEs">${subjOpts.map(s=>`<option>${escA(s)}</option>`).join("")}</select>`}</div>
+    <div class="field" style="flex:1;margin:0"><input class="tmapEt" placeholder="教师姓名" value="${escA(t&&t.teacher||"")}"></div>
+    <div class="field" style="flex:1.2;margin:0"><input class="tmapEn" placeholder="备注" value="${escA(t&&t.note||"")}"></div>
+    <button class="btn sm danger" data-act="tmapERm" type="button" title="移除本行">✕</button>
+    ${t?`<input type="hidden" class="tmapEid" value="${escA(t.id||"")}">`:""}
+  </div>`;
+  openModal("编辑 "+cls+"班 任课",`<div class="notice blue">改此处即改「教师任课对照表」，教师档案、教师维度对比、数据包导出自动跟随；请假代课请到「年级→课时统计」登记，不要写进这里。</div>
+    <div style="font-weight:600;margin:8px 0 6px">任课科目</div><div id="tmapClsRows">${list.map(rowHtml).join("")}</div>
+    <button class="btn sm" id="tmapClsAdd" type="button">＋ 增加科目</button>
+    <div style="font-weight:600;margin:12px 0 6px">本班班主任（每班一位）</div>
+    <select id="tmapClsHead"><option value="">（不设班主任）</option>${names.map(n=>`<option value="${escA(n)}"${head&&tmapNormName(head)===tmapNormName(n)?" selected":""}>${escA(n)}</option>`).join("")}</select>`,
+    `<button class="btn" data-act="closeModal">取消</button><button class="btn primary" id="tmapClsSave">保存本班</button>`);
+  const box=$("#tmapClsRows");
+  $("#tmapClsAdd").onclick=()=>{const d=document.createElement("div");d.innerHTML=rowHtml(null,box.children.length);box.appendChild(d.firstElementChild);};
+  box.addEventListener("click",e=>{const b=e.target.closest("[data-act='tmapERm']");if(b)b.closest(".tmapEr").remove();});
+  $("#tmapClsSave").onclick=async()=>{
+    const okBtn=$("#tmapClsSave");if(okBtn.dataset.busy)return toast("正在保存，请稍候…");
+    okBtn.dataset.busy="1";okBtn.textContent="保存中…";
+    try{
+      const rows=[...box.querySelectorAll(".tmapEr")].map(el=>({
+        id:el.querySelector(".tmapEid")?el.querySelector(".tmapEid").value:"",
+        subject:el.querySelector("input[readonly]")?el.querySelector("input[readonly]").value:(el.querySelector(".tmapEs")||{}).value||"",
+        teacher:(el.querySelector(".tmapEt")||{}).value||"",note:(el.querySelector(".tmapEn")||{}).value||""
+      }));
+      if(rows.some(r=>!r.subject||!r.teacher.trim())){toast("请填完科目与教师姓名");return;}
+      const headName=$("#tmapClsHead").value;
+      const oldIds=new Set(list.map(t=>t.id)),used=new Set();
+      for(const r of rows){
+        const isHead=!!(headName&&tmapNormName(r.teacher)===tmapNormName(headName));
+        if(r.id){used.add(r.id);const old=list.find(t=>t.id===r.id);
+          if(old&&(old.teacher!==r.teacher.trim()||old.note!==r.note||!!old.head!==isHead))await putRec("teachers",Object.assign({},old,{teacher:r.teacher.trim(),note:r.note,head:isHead}));
+        }else await putRec("teachers",{id:uid(),cls:cls,subject:r.subject,teacher:r.teacher.trim(),head:isHead,note:r.note});
+      }
+      let del=0;for(const id of oldIds)if(!used.has(id)){await delRec("teachers",id);del++;}
+      closeModal();toast(cls+"班任课已保存"+(del?"（移除 "+del+" 行）":""));render();
+    }finally{okBtn.dataset.busy="";okBtn.textContent="保存本班";}
+  };
+};
+/* 一致性体检：任课表 vs 课时统计行，仅提示不擅自改动 G/H/I 算式与备注 */
+function tmapConsistency(){
+  const teachers=State.data.teachers||[];
+  const rows=(typeof workloadRows==="function"?workloadRows():(typeof WORKLOAD_ROWS!=="undefined"?WORKLOAD_ROWS:[]));
+  const A=new Map(),B=new Map(),k=(c,n,s)=>c+"|"+n+"|"+s;
+  teachers.forEach(t=>{
+    const c=tmapNormCls(t.cls),n=tmapNormName(t.teacher),s=tmapNormSubj(t.subject);
+    if(!c||!n||!s||/^班主任/.test(s))return;
+    A.set(k(c,n,s),{cls:c,name:n,subj:s});
+  });
+  rows.forEach(r=>{
+    const n=tmapNormName(r[0]),s=tmapNormSubj(r[3]);if(!n||!s)return;
+    const cs=[...new Set(String(r[4]||"").match(/\d+/g)||[])].map(x=>String(Number(x)));
+    cs.forEach(c=>B.set(k(c,n,s),{cls:c,name:n,subj:s}));
+  });
+  return{onlyA:[...A.values()].filter(x=>!B.has(k(x.cls,x.name,x.subj))),
+         onlyB:[...B.values()].filter(x=>!A.has(k(x.cls,x.name,x.subj))),totalA:A.size,totalB:B.size};
+}
+function tmapDiffList(list){
+  const g={};list.forEach(x=>{(g[x.name]=g[x.name]||[]).push(x.cls+"班"+x.subj);});
+  return Object.keys(g).sort((a,b)=>g[b].length-g[a].length||natKey(a).localeCompare(natKey(b),"zh-CN"))
+    .map(n=>`<div style="padding:3px 0"><b>${esc(n)}</b><span class="muted">（${g[n].length}）</span>：${esc(g[n].sort(tmapClsCmp).join("、"))}</div>`).join("");
+}
+ACTIONS.tmapCheck=()=>{
+  const r=tmapConsistency();
+  const body=`<div class="notice blue">本体检比对「班级任课对照表」与「课时统计行」的班级×教师×学科关系，<b>只列差异、不改动你精修过的 G/H/I 算式与备注</b>；若确认需调整课时，请到「年级→课时统计」处理。</div>
+    <div style="display:flex;gap:10px;margin:10px 0"><div style="flex:1;background:var(--muted,#f1f5f9);border-radius:8px;padding:8px 12px"><div class="muted" style="font-size:12px">任课表关系</div><div style="font-size:20px;font-weight:700">${r.totalA}</div></div>
+    <div style="flex:1;background:var(--muted,#f1f5f9);border-radius:8px;padding:8px 12px"><div class="muted" style="font-size:12px">课时表关系</div><div style="font-size:20px;font-weight:700">${r.totalB}</div></div></div>
+    ${!r.onlyA.length&&!r.onlyB.length?`<div style="padding:14px;text-align:center;color:var(--green,#16a34a)">两表一致，没有发现出入</div>`:`
+    <div style="font-weight:600;margin:8px 0 4px">仅在任课表（${r.onlyA.length} 条）</div><div style="max-height:170px;overflow:auto;font-size:12.5px">${tmapDiffList(r.onlyA)||'<span class="muted">无</span>'}</div>
+    <div style="font-weight:600;margin:10px 0 4px">仅在课时表（${r.onlyB.length} 条）</div><div style="max-height:170px;overflow:auto;font-size:12.5px">${tmapDiffList(r.onlyB)||'<span class="muted">无</span>'}</div>`}`;
+  openModal("任课 ↔ 课时一致性体检",body,`<button class="btn" data-act="closeModal">关闭</button>`);
+};
+document.addEventListener("change",e=>{
+  if(e.target.id==="tmapClsF"){State.tmapCls=e.target.value;renderKeep();}
+  if(e.target.id==="tmapSubjF"){State.tmapSubj=e.target.value;renderKeep();}
+});
 /* 班主任快速设置（v71）：一个弹窗列出所有班，下拉选人、一次保存，免去逐行点编辑 */
 ACTIONS.headSetup=()=>{
   const clss=[...new Set(State.data.teachers.map(t=>String(t.cls||"").trim()))]
@@ -11217,7 +11421,7 @@ function tprofCard(t){
       <button class="btn sm" data-act="tprofEdit" data-id="${escA(tprofKeyOf(t))}">✏️ 编辑</button>
       <button class="btn sm${profPrivacyOn()?"":" primary"}" data-act="profPrivacy" id="profPrivacyBtn" title="切换打印模式（本机记住）：隐私=身份证/电话打码；完整=还原真实值">${profPrivacyOn()?"🛡 隐私打印":"📄 完整打印"}</button>
       <button class="btn sm" data-act="tprofPrint">🖨 打印</button>
-      <button class="btn sm" data-go="jw" data-sub="tmap" title="调整班级任课">📋 任课表</button>
+      <button class="btn sm" data-act="tmapFromProf" data-name="${escA(name)}" title="查看并调整该教师的班级任课">📋 任课表</button>
     </div>
     <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;margin:10px 0">
       <div style="background:#f8fafc;border-radius:8px;padding:6px 10px;font-size:12.5px;display:flex;align-items:center;gap:6px"><span style="color:#64748b;font-size:11px">联系电话</span><b class="ctr-mask" data-act="maskToggle" data-mid="${maskReg("tel",t.tel)}" style="cursor:pointer;border-bottom:1px dashed #cbd5e1;font-weight:400">${esc(maskTel(t.tel))}</b></div>
