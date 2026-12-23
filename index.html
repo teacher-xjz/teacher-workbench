@@ -426,7 +426,7 @@ break;case"<bookViews":;case"<bookViews>":;case"</bookViews>":break;case"<workbo
 window.ensurePptx=()=>new Promise((res,rej)=>{if(window.PptxGenJS)return res();const s=document.createElement("script");s.src="pptxgen.bundle.js";s.onload=()=>window.PptxGenJS?res():rej(new Error("组件异常"));s.onerror=()=>rej(new Error("未找到 pptxgen.bundle.js（PPT 组件需与页面同目录）"));document.head.appendChild(s);});</script>
 <script>
 "use strict";
-window.APP_VERSION="v222";
+window.APP_VERSION="v223";
 "use strict";
 /* ================= 工具 ================= */
 /* 版本号：由 build.py 注入 window.APP_VERSION，显示在顶栏标题下方 */
@@ -10591,7 +10591,9 @@ ACTIONS.ioGoSet=()=>go("set");
    - 内置 87 行 = 任课表 85 位教师 + 手动新增「赵祯祥」+ 预览中新增的「燕」行（原样保留，待用户确认）
    - G/H 为算式文本（表面可见如 4*3+2*2），I 为展开算式公式（如 =4*3+2*2+1*1），A 为 =ROW()-2
    - 物理 5,2 → 物理方向(1-14)5 / 历史方向(15-21)2；政治 4,2 → 历史方向4 / 物理方向2
-   - 重点班 8 个：1、2、3、4、5、6、15、16（18 班为普通班）；J 列只标九大高考学科，只标不计数
+   - 重点班 8 个：1、2、3、4、5、6、15、16（18 班为普通班）；J 列只标九大高考学科，只标不计数；
+     v223 起按方向口径修正：物理方向=物化生1-12+物化地13-14，历史方向=历政地15-21，
+     只标该班该科高考主课——历史方向物理（2节合格考）、物理方向政治（2节走班）、非高考科目不标
    - 缺代课备注按用户 12-23 07:46 精修版（L 列 32 条，含文丽华外出演出/信息技术外出学习等），两侧对称，不改 G/H/I
    - 四份原始模板上传通道：①课时统计表（教师信息+课时）②教师任课安排表（矩阵）
      ③缺、代课统计表（短期，落 workloadLeaves）④代课统计表（长时段，落 workloadSubs）
@@ -10607,6 +10609,36 @@ const WORKLOAD_HEADER=["序号", "姓名", "教学年级", "跨年级", "教学�
 /* 每行 12 项：姓名,教学年级,跨年级,教学学科,教学班级,G算式,H算式,I公式,J重点班,K行政职务,L备注,M签字 */
 const WORKLOAD_ROWS=[["裴蕊","高二",null,"语文","01、16","7*2",null,"=7*2","1、16班重点班",null,"11.23-12.27文丽华外出演出代本班音乐课5节",null],["谭柳秀","高二",null,"语文","02、20","7*2",null,"=7*2","2班重点班",null,"11.23-12.27文丽华外出演出代本班音乐课5节",null],["苏昱丹","高二",null,"语文","03、11","7*2","1*1","=7*2+1*1","3班重点班",null,"12.3-12.13信息技术教师外出学习代本班计算机课",null],["赵祯祥","高二",null,"语文","09、18","7*2",null,"=7*2",null,null,"【缺课人】18班语文 2026.09.01-2026.11.30 产假，代课人：王芷琪；【缺课人】9班语文 2026.09.01-2026.11.30 产假，代课人：秦香莲",null],["秦香莲","高二",null,"语文","04、07","7*3","1*1","=7*3+1*1","4班重点班",null,"【代课人】代9班语文 2026.09.01-2026.11.30 产假，缺课人：赵桢祥12.3-12.13信息技术教师外出学习代本班计算机课",null],["罗伯文","高二",null,"语文","05、17","7*2",null,"=7*2","5班重点班",null,null,null],["杜丹","高二",null,"语文","6","7*1",null,"=7*1","6班重点班",null,null,null],["苟力川","高二",null,"语文","08、14","7*2",null,"=7*2",null,null,null,null],["张徳民","高二",null,"语文","10、21","7*2",null,"=7*2",null,null,null,null],["王富安","高二",null,"语文","12","7*1",null,"=7*1",null,null,null,null],["王芷琪","高二",null,"语文","13、19","7*3","1*1","=7*3+1*1",null,null,"18班语文 2026.09.01-2026.11.30 赵祯祥产假，代课人：王芷琪；\n12.3-12.13信息技术教师外出学习+1节，通用计术教师外出学习+1节",null],["谢俊中","高二",null,"语文","15","7*1","1*1","=7*1+1*1","15班重点班","教科室副主任","12.3-12.13信息技术教师外出学习+1节，通用计术教师外出学习+1节;\n11.23-12.27郭雄烈外出演出代本班音乐课5节",null],["付旭","高二",null,"数学","01、08","7*2","1*1","=7*2+1*1","1班重点班",null,null,null],["巨鸿杰","高二",null,"数学","02、09","7*2","1*1","=7*2+1*1","2班重点班",null,"12.3-12.13信息技术教师外出学习代本班计算机课",null],["杜欣容","高二","初三","数学","03、20","7*2",null,"=7*2","3班重点班",null,null,null],["潘传华","高二",null,"数学","04、07","7*2","1*1","=7*2+1*1","4班重点班",null,"12.3-12.13信息技术教师外出学习代本班计算机课",null],["余元虎","高二",null,"数学","05、11","7*2","1*1","=7*2+1*1","5班重点班",null,"12.3-12.13信息技术教师外出学习+1节，通用计术教师外出学习+1节",null],["杨华","高二",null,"数学","6","7*1",null,"=7*1","6班重点班","纪委书记",null,null],["刘胤","高二",null,"数学","10、17","7*2",null,"=7*2",null,null,null,null],["杨拾","高二",null,"数学","12、14","7*2","1*1","=7*2+1*1",null,null,"12.3-12.13信息技术教师外出学习+1节，通用计术教师外出学习+1节",null],["夏捷","高二",null,"数学","13、21","7*2","1*1","=7*2+1*1",null,null,"12.3-12.13信息技术教师外出学习+1节，通用计术教师外出学习+1节",null],["孙洲","高二",null,"数学","15、16","7*2","1*1","=7*2+1*1","15、16班重点班","招生办副主任","12.3-12.13信息技术教师外出学习+1节，通用计术教师外出学习+1节；\n11.23-12.27郭雄烈外出演出代本班音乐课5节",null],["李实全","高二",null,"数学","18、19","7*2",null,"=7*2",null,null,null,null],["刘馨雅","高二",null,"外语","01、06","7*2",null,"=7*2","1、6班重点班",null,"【代课人】代20班英语 2026.09.01—2026.09.31 产假，缺课人：黄金华",null],["李翠华","高二",null,"外语","02、13","7*2",null,"=7*2","2班重点班",null,"【代课人】代12班英语 2026.09.01—2026.09.30 产假，缺课人：黄金华",null],["何玲玲","高二",null,"外语","03、14","7*2",null,"=7*2","3班重点班",null,null,null],["李刘溢","高二",null,"外语","04、08、17","7*3",null,"=7*3","4班重点班",null,null,null],["刘清香","高二",null,"外语","05、09","7*2",null,"=7*2","5班重点班",null,null,null],["余兰","高二",null,"外语","07、18","7*2",null,"=7*2",null,null,null,null],["张颖","高二",null,"外语","10、19","7*2",null,"=7*2",null,null,null,null],["谢仁红","高二",null,"外语","11、21","7*2",null,"=7*2",null,null,null,null],["黄金华","高二",null,"外语","12、20","7*2",null,"=7*2",null,null,"【缺课人】12班英语 2026.09.01—2026.09.30 产假，代课人：李翠华；【缺课人】20班英语 2026.09.01—2026.09.31 产假，代课人：刘馨雅",null],["桂花","高二",null,"外语","15、16","7*2",null,"=7*2","15、16班重点班",null,"【代课人】代18班语文 2026.09.01-2026.11.30 产假，缺课人：赵桢祥（原表代课姓名：王桂花）",null],["何冬见","高二",null,"物理","01、03","5*2","1*1","=5*2+1*1","1、3班重点班","教务处主任","12.3-12.13信息技术教师外出学习代本班计算机课；\n11.23-12.27文丽华外出演出代本班音乐课5节",null],["孙若男","高二",null,"物理","02、04、10、18、19","5*3+2*2",null,"=5*3+2*2","2、4班重点班",null,null,null],["李德明","高二",null,"物理","05、08、11、12、15、16","5*4+2*2",null,"=5*4+2*2","5、15、16班重点班",null,null,null],["李昭淮","高二",null,"物理","06、09、17","5*2+2*1",null,"=5*2+2*1","6班重点班",null,null,null],["黄鹰","高二",null,"物理","07、13、14、20、21","5*3+2*2",null,"=5*3+2*2",null,null,null,null],["罗杨","高二",null,"化学","01、04、10","4*3","1*1","=4*3+1*1","1、4班重点班",null,"12.3-12.13信息技术教师外出学习+1节，通用计术教师外出学习+1节",null],["冯倩","高二",null,"化学","02、07、13","4*3",null,"=4*3","2班重点班",null,null,null],["李艳","高二",null,"化学","03、05","4*2",null,"=4*2","3、5班重点班",null,"【代课人】代6班化学由2026.11.23始，",null],["黄家发","高二",null,"化学","06、09、12","4*3",null,"=4*3","6班重点班",null,"【缺课人】6班化学 2026.09.01-2026.11.23止",null],["郝建君","高二",null,"化学","08、11、14","4*3",null,"=4*3",null,null,null,null],["周继军","高二",null,"生物","01、06","4*2","1*1","=4*2+1*1","1、6班重点班",null,null,null],["李宗润","高二",null,"生物","02、11","4*2",null,"=4*2","2班重点班",null,null,null],["汤莉","高二",null,"生物","03、04、09","4*3",null,"=4*3","3、4班重点班",null,null,null],["刘静","高二",null,"生物","05、08","4*2",null,"=4*2","5班重点班",null,null,null],["贾孟兴","高二","跨初一","生物","7","4*1",null,"=4*1",null,null,null,null],["徐凌云","高二",null,"生物","10、12","4*2",null,"=4*2",null,null,null,null],["丁映","高二",null,"历史","15、20","5*2","1*1","=5*2+1*1","15班重点班",null,"12.3-12.13信息技术教师外出学习代本班计算机课",null],["苟敏","高二",null,"历史","16","5*1",null,"=5*1","16班重点班","办公室主任",null,null],["沈金文","高二",null,"历史","17","5*1","1*1","=5*1+1*1",null,null,"12.3-12.13信息技术教师外出学习+1节，通用计术教师外出学习+1节；\n11.23-12.27郭雄烈外出演出代本班音乐课5节",null],["胡昱芳","高二",null,"历史","18、19","5*2","1*1","=5*2+1*1",null,null,"12.3-12.13信息技术教师外出学习+1节，通用计术教师外出学习+1节",null],["郎巧玲","高二","初二","历史","21","5*1",null,"=5*1",null,null,null,null],["丁双双","高二",null,"政治","01、02、07、19","4*1+2*3",null,"=4*1+2*3","1、2班重点班",null,null,null],["张丽","高二",null,"政治","03、08、09、20、21","4*2+2*3",null,"=4*2+2*3","3班重点班",null,null,null],["冯丹","高二",null,"政治","04、05、06、10、16","4*1+2*4",null,"=4*1+2*4","4、5、6、16班重点班",null,null,null],["许宏","高二",null,"政治","11、12、13、18","4*1+2*3",null,"=4*1+2*3",null,null,null,null],["杨春林","高二",null,"政治","14、17","4*1+2*1",null,"=4*1+2*1",null,null,null,null],["付玉华","高二",null,"政治","15","4*1",null,"=4*1","15班重点班",null,null,null],["陈力","高二",null,"地理","13、18","4*2",null,"=4*2",null,null,null,null],["殷亮","高二",null,"地理","14、15","4*2","1*1","=4*2+1*1","15班重点班",null,"12.3-12.13信息技术教师外出学习+1节，通用计术教师外出学习+1节",null],["袁静","高二",null,"地理","16、19","4*2",null,"=4*2","16班重点班",null,null,null],["杜玥","高二","初二","地理","17","4*1",null,"=4*1",null,null,null,null],["刘光辉","高二",null,"地理","20、21","4*2",null,"=4*2",null,null,null,null],["赵洲","高二","初二","体育","01、02、05、16、17、18、21","3*7","1*1","=3*7+1*1",null,null,"12.3-12.13信息技术教师外出学习代本班计算机课",null],["付国","高二","初二","体育","03、04、10、11、12、13、14","3*7",null,"=3*7",null,"保卫处副主任","12.3-12.13信息技术教师外出学习+1节，通用计术教师外出学习+1节",null],["吴成春","高二",null,"体育","06、07、08、09","3*4",null,"=3*4",null,null,null,null],["何力","高二","初二","体育","15","3*1",null,"=3*1",null,null,null,null],["李恒","高二",null,"体育","19、20","3*2",null,"=3*2",null,null,null,null],["田秋岚","高二",null,"美术","01、02、03、04、05、06","1*6",null,"=1*6",null,null,null,null],["郭华","高二",null,"美术","07、08","1*2",null,"=1*2",null,null,null,null],["张天柱","高二",null,"美术","09、10、16、17、18、19、20、21","1*8",null,"=1*8",null,"团委副书记",null,null],["范波","高二",null,"美术","11、12、13","1*3",null,"=1*3",null,null,null,null],["习政武","高二",null,"美术","14、15","1*2",null,"=1*2",null,null,null,null],["肖敏","高二","高一","信息技术","03、04、05、07、09、11","1*6",null,"=1*6",null,null,"12.3-12.13外出学由各班主任代课-1节课",null],["燕丽珊",null,null,"信息技术","01、02、06、08","1*4",null,"=1*4",null,null,null,null],["李宜芯","高二",null,"信息技术","10、12、13、14、15、16、17、18、19、20、21","1*11",null,"=1*11",null,null,"12.3-12.13外出学由各班主任代课-1节课",null],["李蕾","高二",null,"通用技术","01、02、03、04、06、07、08、09、11、20","1*10",null,"=1*10",null,null,null,null],["刘栗君","高二","高三","通用技术","05、10、12、13、14、15、16、17、18、19、21","1*11",null,"=1*11",null,null,"12.3-12.13外出学由各班主任代课-1节课",null],["文丽华","高二",null,"音乐","01、02、03","1*3",null,"=1*3",null,null,"11.23-12.27外出演出-5节，由各班班主任代课",null],["陈从彬","高二",null,"音乐","04、05、06、07","1*4",null,"=1*4",null,null,null,null],["李青华","高二",null,"音乐","08、09、10","1*3",null,"=1*3",null,null,null,null],["苟林","高二",null,"音乐","11、12、13、14","1*4",null,"=1*4",null,null,null,null],["郭熊烈","高二",null,"音乐","15、16、17","1*3",null,"=1*3",null,null,"11.23-12.27外出演出-5节，由各班班主任代课",null],["彭志明","高二",null,"音乐","18、19、20、21","1*4",null,"=1*4",null,"工会副主席",null,null],["李正考","高二",null,"综合实践","01、02","0","1*2","=0+1*2",null,null,null,null]];
 const WORKLOAD_KEY_CLS=[1,2,3,4,5,6,15,16];
+/* v223 班级方向模型（用户 12-23 定案）：
+   物理方向 = 物化生 1-12班 + 物化地 13-14班（共 1-14）；历史方向 = 历政地 15-21班。
+   重点班标注口径修正：只标「该班该科的高考主课」——
+   · 历史方向的物理（2 节合格考走班，如李德明 15、16班）、物理方向的政治（2 节走班，如丁双双 1、2班）不标；
+   · 非高考文化科目（体音美/信息/通用/综合实践）不参与重点班标注（J 列表头「只统计高考文化科目」）；
+   · 语数外全方向主课；物化生对应物化生班；地理含物化地+历政地（13-21）。 */
+function workloadSubjMain(subj,cls){
+  cls=Number(cls);subj=String(subj||"");
+  const phys=cls>=1&&cls<=14,hist=cls>=15&&cls<=21;
+  switch(subj){
+    case "语文":case "数学":case "外语":return true;
+    case "物理":return phys;
+    case "化学":return phys;
+    case "生物":return cls<=12;
+    case "历史":return hist;
+    case "政治":return hist;
+    case "地理":return cls>=13;
+    default:return false;
+  }
+}
+/* 重点班标注文本按方向口径修正（v223）：形如「1、16班重点班」，剔除方向外班号；全剔除返回 ""。 */
+function workloadKeyText(r){
+  const j=String((r&&r[8])||"").trim();
+  if(!j)return"";
+  const m=j.match(/^([\d、,，]+)班(.*)$/);
+  if(!m)return j; /* 无法解析的格式原样保留，不误伤 */
+  const nums=m[1].split(/[、,，]/).map(s=>parseInt(s,10)).filter(n=>!isNaN(n)&&n>0);
+  const keep=nums.filter(c=>workloadSubjMain(r[3],c));
+  return keep.length?(keep.join("、")+"班"+m[2]):"";
+}
 const WORKLOAD_GAOKAO=["语文","数学","外语","物理","化学","生物","历史","政治","地理"];
 const WORKLOAD_COLS=[{wch:6},{wch:11},{wch:9},{wch:8},{wch:11},{wch:28},{wch:18},{wch:14},{wch:10},{wch:24},{wch:14},{wch:62},{wch:8}];
 /* 纯乘加算式求值（与 Excel 公式缓存值一致） */
@@ -10624,7 +10656,7 @@ function workloadStatsOf(rows){
   let sum=0,j=0,d=0,k=0,l=0,gaokao=0;
   rows.forEach(r=>{
     sum+=workloadEval(r[5])+workloadEval(r[6]);
-    if(r[8])j++;if(r[2])d++;if(r[9])k++;if(r[10])l++;
+    if(workloadKeyText(r))j++;if(r[2])d++;if(r[9])k++;if(r[10])l++;
     if(WORKLOAD_GAOKAO.includes(r[3]))gaokao++;
   });
   return{n:rows.length,sum:sum,j:j,d:d,k:k,l:l,gaokao:gaokao};
@@ -10658,7 +10690,7 @@ function workloadView(){
     <div style="margin:10px 0 8px;display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px">
       ${kpi("教师人数",st.n,"九大学科 "+st.gaokao+" 人")}
       ${kpi("周总课时",st.sum,"G 明细 + H 综合实践")}
-      ${kpi("重点班标注",st.j,"1/2/3/4/5/6/15/16 班")}
+      ${kpi("重点班标注",st.j,"重点班 8 个 · 按方向口径")}
       ${kpi("特殊项",st.d+" + "+st.k+" + "+st.l,"跨年级 · 行政职务 · 缺代课")}
     </div>
     <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:10px 0">
@@ -10673,6 +10705,7 @@ function workloadView(){
       <input type="file" id="wlSubFile" accept=".xlsx,.xls" style="display:none">
     </div>
     <div class="notice blue" style="margin:8px 0">按你给的四份模板直接上传：①课时统计表（姓名/跨年级/学科/班级/G·H 算式/重点班/行政职务/备注，按表头自动定位）→ 更新本页展示与导出；②教师任课安排表（矩阵式）→ 更新「年级→教师任课」对照表；③缺、代课统计表（短期）与 ④代课统计表（长时段）→ 落库为统一台账，<b>自动关联</b>教师任课表与课时统计行（补科目、核任课、定位教师行），并为请假/缺课人与代课人两侧对称追加备注（不改 G/H/I）。未上传时展示内置核验成品。</div>
+    <div class="notice" style="margin:8px 0">班级方向：物理方向 1-14 班（物化生 1-12 · 物化地 13-14）、历史方向 15-21 班（历政地）。<b>重点班标注只标该班该科高考主课</b>：历史方向的物理（2 节合格考走班）、物理方向的政治（2 节走班）以及体音美等非高考科目不标重点班。</div>
     <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px">
       <input id="wlQ" placeholder="搜索姓名 / 学科 / 班级 / 备注" class="searchbox" style="min-width:220px">
       <select id="wlSubj" class="searchbox"><option value="">全部学科</option>${subs.map(s=>`<option value="${esc(s)}">${esc(s)}</option>`).join("")}</select>
@@ -10693,9 +10726,10 @@ function workloadView(){
         <div class="wl-list" style="display:${si===0?"block":"none"}">
         ${list.map(r=>{
           const iv=workloadEval(r[5])+workloadEval(r[6]);
-          const q=[r[0],r[3],r[4],r[8],r[9],r[10]].join(" ");
-          const tags=(r[8]?chip(r[8]):"")+(r[9]?chip(r[9],"ok"):"")+(r[2]?chip("跨年级·"+r[2],"warn"):"")+(r[10]?chip("缺代课","warn"):"");
-          return `<div class="wl-row" data-idx="${rows.indexOf(r)}" data-subj="${esc(s)}" data-key="${r[8]?1:0}" data-q="${esc(q)}" style="display:grid;grid-template-columns:76px minmax(0,1fr) 92px 62px 54px;gap:10px;align-items:center;padding:9px 14px;border-top:1px solid var(--line)">
+          const keyTxt=workloadKeyText(r);
+          const q=[r[0],r[3],r[4],keyTxt,r[9],r[10]].join(" ");
+          const tags=(keyTxt?chip(keyTxt):"")+(r[9]?chip(r[9],"ok"):"")+(r[2]?chip("跨年级·"+r[2],"warn"):"")+(r[10]?chip("缺代课","warn"):"");
+          return `<div class="wl-row" data-idx="${rows.indexOf(r)}" data-subj="${esc(s)}" data-key="${keyTxt?1:0}" data-q="${esc(q)}" style="display:grid;grid-template-columns:76px minmax(0,1fr) 92px 62px 54px;gap:10px;align-items:center;padding:9px 14px;border-top:1px solid var(--line)">
             <span style="font-weight:600">${esc(r[0])}</span>
             <span>${esc(r[4]||"")}${tags?`<div>${tags}</div>`:""}</span>
             <span title="G 算式：${esc(r[5])}" style="font-family:monospace;font-size:12px;color:var(--muted,#64748b)">G ${esc(r[5]||"—")}</span>
@@ -10761,6 +10795,8 @@ function workloadBuildWorkbookOf(rows){
       const c=j+1;
       if(c===8){ /* I 列：展开算式公式 + 缓存值 */
         ws[XLSX.utils.encode_cell({r:R,c:c})]={t:"n",f:String(val).replace(/^=/,""),v:workloadEval(r[5])+workloadEval(r[6])};
+      }else if(c===9){ /* J 列：重点班标注按方向口径修正输出（v223） */
+        const kt=workloadKeyText(r);if(kt)ws[XLSX.utils.encode_cell({r:R,c:c})]={t:"s",v:kt};
       }else{
         ws[XLSX.utils.encode_cell({r:R,c:c})]={t:"s",v:String(val)};
       }
@@ -11504,7 +11540,7 @@ function tprofLink(t){
   return{t,wl,tc,cls,headCls,subjs,leaves,subs,records:mine,leaveNow,status:tprofStatus(t),quit:tprofIsQuit(t),
     cert:String(t.cert||""),office:String(t.office||""),
     week:wl?(workloadEval(wl[5])+workloadEval(wl[6])):null,
-    expr:wl?String(wl[7]||""):"",key:wl?String(wl[8]||""):"",
+    expr:wl?String(wl[7]||""):"",key:(wl&&typeof workloadKeyText==="function")?workloadKeyText(wl):String(wl?wl[8]||"":""),
     duty:wl?String(wl[9]||""):"",cross:wl?String(wl[2]||""):"",note:wl?String(wl[10]||""):""};
 }
 function tprofMatched(){
@@ -11584,7 +11620,9 @@ function tprofCard(t){
   const tags=[tprofTag(link.quit?"已离职":"在职",link.quit?"gray":"green"),
     leaveTag,headTxt?tprofTag(headTxt,"blue"):"",link.key?tprofTag("重点班任课","amber"):"",
     link.duty?tprofTag(link.duty,"blue"):"",link.cross?tprofTag("跨年级·"+link.cross,"amber"):""].filter(Boolean).join(" ");
-  const clsChips=link.cls.length?link.cls.map(c=>tprofTag(c+"班"+(WORKLOAD_KEY_CLS.includes(Number(c))?" · 重点":""),WORKLOAD_KEY_CLS.includes(Number(c))?"amber":"gray")).join(""):`<span class="muted">—</span>`;
+  /* v223 班级「· 重点」角标按方向口径：该班该科是高考主课才标（如历史方向 15、16 班的物理不标） */
+  const keySubj=link.wl?link.wl[3]:(link.subjs[0]||"");
+  const clsChips=link.cls.length?link.cls.map(c=>{const kn=WORKLOAD_KEY_CLS.includes(Number(c))&&(!link.wl||typeof workloadSubjMain!=="function"||workloadSubjMain(keySubj,c));return tprofTag(c+"班"+(kn?" · 重点":""),kn?"amber":"gray");}).join(""):`<span class="muted">—</span>`;
   const noteCnt=link.records.length;
   let noteLatest="";
   const allNotes=link.records.slice().sort((a,b)=>String(b.time||b.date||"").localeCompare(String(a.time||a.date||"")));
