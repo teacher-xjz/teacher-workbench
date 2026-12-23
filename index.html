@@ -426,7 +426,7 @@ break;case"<bookViews":;case"<bookViews>":;case"</bookViews>":break;case"<workbo
 window.ensurePptx=()=>new Promise((res,rej)=>{if(window.PptxGenJS)return res();const s=document.createElement("script");s.src="pptxgen.bundle.js";s.onload=()=>window.PptxGenJS?res():rej(new Error("组件异常"));s.onerror=()=>rej(new Error("未找到 pptxgen.bundle.js（PPT 组件需与页面同目录）"));document.head.appendChild(s);});</script>
 <script>
 "use strict";
-window.APP_VERSION="v225";
+window.APP_VERSION="v226";
 "use strict";
 /* ================= 工具 ================= */
 /* 版本号：由 build.py 注入 window.APP_VERSION，显示在顶栏标题下方 */
@@ -6829,7 +6829,11 @@ function tmapClsCards(rows){
       /* 每班唯一 ★：同人多条 head 时只标在「班主任（无任课科目）」或按科目序第一科，显示层归一不动原数据 */
       const hRows=head?all.filter(t=>tmapNormName(t.teacher)===tmapNormName(head)):[];
       const starId=(hRows.find(t=>/^班主任/.test(t.subject))||hRows[0]||{}).id||"";
-      const main=all.filter(t=>!tmapIsNon(t.subject)),extra=all.filter(t=>tmapIsNon(t.subject));
+      /* v226 班卡主/非高考科分类按班级标注组合判定（用户 12-23 定案）：
+         物化生班高考科=语数外+物化生，政治等方向外科目归入右栏非高考科；历政地班同理。
+         语数外恒为高考科；体音美等仍为非高考科。配置在「⚙ 班级标注」维护。 */
+      const isClsGao=(typeof classSubjMain==="function")?(t=>classSubjMain(tmapNormSubj(t.subject),c)):(t=>!tmapIsNon(t.subject));
+      const main=all.filter(isClsGao),extra=all.filter(t=>!isClsGao(t));
       const uniq=new Set(all.map(t=>tmapNormName(t.teacher)));
       return `<div style="background:var(--card2,#f8fafc);border:0.5px solid var(--line,#e2e8f0);border-radius:10px;padding:10px 12px;min-width:0">
         <div style="display:flex;align-items:center;gap:7px;flex-wrap:wrap;padding-bottom:7px;margin-bottom:7px;border-bottom:0.5px solid var(--line,#e2e8f0)">
