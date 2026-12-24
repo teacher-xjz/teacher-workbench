@@ -12282,7 +12282,10 @@ function invigHeadNames(){
 }
 function invigHeadExempt(name){
   const n=teacherNormName(name);
-  return !!n&&invigHeadNames().has(n);
+  if(!n||!invigHeadNames().has(n))return false;
+  const subjAll={};(State.data.teachers||[]).forEach(t=>{const x=teacherNormName(t.teacher);if(x&&!subjAll[x])subjAll[x]=tmapNormSubj(t.subject);});
+  const s=subjAll[n];
+  return !(s&&INVIG_NINE.includes(s));
 }
 function invigSource(){
   const teachers=State.data.teachers||[];
