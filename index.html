@@ -75,13 +75,16 @@ input,select,textarea{font-family:inherit;font-size:14px;color:var(--text)}
 .subtabs::-webkit-scrollbar{display:none}
 .subtabs .stab{flex:0 0 auto;padding:6px 14px;border-radius:20px;background:var(--card);color:var(--text2);cursor:pointer;font-size:13px;border:1px solid var(--line);user-select:none}
 .subtabs .stab.active{background:var(--primary);color:#fff;border-color:var(--primary);font-weight:600}
-/* v235 方案A：年级子标签四区分组条（纯视觉分组，不改路由与深链） */
-.subtabs.jwgrouped{display:block;overflow:visible;padding:0 0 10px}
-.jwsec{margin-bottom:8px}
-.jwsec-title{display:flex;align-items:center;gap:7px;font-size:12px;color:var(--text2);margin:0 0 4px}
-.jwsec-title:after{content:"";flex:1;height:1px;background:var(--line)}
-.jwsec-dot{width:7px;height:7px;border-radius:50%;background:var(--primary);flex:0 0 auto}
-.jwsec-items{display:flex;gap:6px;flex-wrap:wrap}
+/* v236 方案C：两级联动分区条（四区常驻 + 仅当前分区功能，轻文字条替代圆胶囊） */
+.subtabs.jwzonebar{display:block;overflow:visible;padding:0 0 10px}
+.jwzones{display:flex;gap:2px;flex-wrap:wrap;border-bottom:1px solid var(--line);margin-bottom:8px}
+.jwzone{padding:7px 16px;cursor:pointer;font-size:13.5px;color:var(--text2);border-bottom:2px solid transparent;white-space:nowrap;user-select:none}
+.jwzone:hover{color:var(--primary)}
+.jwzone.active{color:var(--primary);border-bottom-color:var(--primary);font-weight:600}
+.jwitems{display:flex;gap:4px;flex-wrap:wrap;align-items:center}
+.subtabs.jwzonebar .jwitems .stab{padding:4px 11px;border-radius:6px;background:transparent;border:1px solid transparent;color:var(--text2);font-size:13px}
+.subtabs.jwzonebar .jwitems .stab:hover{background:var(--primary-light);color:var(--primary)}
+.subtabs.jwzonebar .jwitems .stab.active{background:var(--primary-light);color:var(--primary);border-color:transparent;font-weight:600}
 .grouptabs{display:flex;gap:4px;overflow-x:auto;padding:2px 0 0;flex-wrap:wrap;scrollbar-width:none}
 .grouptabs::-webkit-scrollbar{display:none}
 .grouptabs .gtab{flex:0 0 auto;padding:8px 16px;border-radius:10px 10px 0 0;color:var(--text2);cursor:pointer;font-size:14px;font-weight:600;user-select:none;border-bottom:2px solid transparent;white-space:nowrap}
@@ -350,6 +353,8 @@ canvas.chart{width:100%;display:block}
   #bluefix .brandt small{font-size:13.5px}
   #cloudChip{font-size:13.5px}
   #dockSub .dpill{font-size:14px}
+  .subtabs.jwzonebar .jwzone{font-size:14px;padding:7px 12px}
+  .subtabs.jwzonebar .jwitems .stab{font-size:14px;padding:6px 12px}
   .empty{font-size:15px}
 }
 @media(min-width:1100px){
@@ -433,7 +438,7 @@ break;case"<bookViews":;case"<bookViews>":;case"</bookViews>":break;case"<workbo
 window.ensurePptx=()=>new Promise((res,rej)=>{if(window.PptxGenJS)return res();const s=document.createElement("script");s.src="pptxgen.bundle.js";s.onload=()=>window.PptxGenJS?res():rej(new Error("组件异常"));s.onerror=()=>rej(new Error("未找到 pptxgen.bundle.js（PPT 组件需与页面同目录）"));document.head.appendChild(s);});</script>
 <script>
 "use strict";
-window.APP_VERSION="v235";
+window.APP_VERSION="v236";
 "use strict";
 /* ================= 工具 ================= */
 /* 版本号：由 build.py 注入 window.APP_VERSION，显示在顶栏标题下方 */
@@ -714,6 +719,12 @@ function updateBrand(){
 function dockPillsFor(){
   const r=State.route;
   if(r==="bzr"&&typeof BZR_TABS!=="undefined")return BZR_TABS;
+  /* v236 方案C：滚动吸顶条与两级联动分区条一致，只显示当前分区功能 */
+  if(r==="jw"&&typeof JW_SECTIONS!=="undefined"){
+    const zk=(typeof jwZoneOf==="function")?jwZoneOf(State.sub.jw||"manage"):JW_SECTIONS[0].key;
+    const g=JW_SECTIONS.find(x=>x.key===zk);
+    if(g)return g.pages;
+  }
   if(r==="jw"&&typeof JW_TABS!=="undefined")return JW_TABS;
   if(r==="jks"&&typeof JKS_TABS!=="undefined")return JKS_TABS;
   if(r==="gr"&&typeof GR_TABS!=="undefined")return GR_TABS;
@@ -768,6 +779,8 @@ document.addEventListener("click",e=>{
     if(grp){State.sub[gt.dataset.mod||"jw"]=grp.pages[0][0];render();}
     return;
   }
+  const zn=e.target.closest("[data-zone]");
+  if(zn){if(typeof goJwZone==="function"){goJwZone(zn.dataset.zone);return;}}
   const st=e.target.closest("[data-sub]");if(st){goSub(st.dataset.sub);return;}
   const stb=e.target.closest("[data-stutab]");if(stb){State.sub.stu=stb.dataset.stutab;render();return;}
   const el=e.target.closest("[data-act]");
@@ -5449,7 +5462,8 @@ const JW_GROUPS=[
   {key:"kb",icon:"clip",name:"考务",pages:[["plan","考试日程"],["elist","应考名单"],["arrange","考场编排"],["invig","周练监考"],["invigStat","监考总览"]]},
 ];
 const JW_TABS=JW_GROUPS.flatMap(g=>g.pages);
-/* v235 方案A：年级子标签按用户四工作分区重排并加视觉分组条；
+/* v235：年级子标签按用户四工作分区重排；
+   v236 方案C：两级联动分区条（四区常驻 + 仅显示当前分区功能，记忆每区上次打开的功能页）；
    JW_GROUPS 保留为旧深链/历史测试的兼容常量，不再驱动渲染。 */
 const JW_SECTIONS=[
   {key:"affair",name:"事务安排",pages:[["plan","考试日程"],["elist","应考名单"],["arrange","考场编排"],["invig","周练监考"]]},
@@ -5458,11 +5472,24 @@ const JW_SECTIONS=[
   {key:"stat",name:"数据统计",pages:[["dashboard","统计看板"],["workload","课时统计"],["invigStat","监考总览"],["dataio","数据导出与纠错"]]}
 ];
 const JW_TABS_V235=JW_SECTIONS.flatMap(g=>g.pages);
+const JW_ZONE_LAST={};
+function jwZoneOf(sub){
+  const g=JW_SECTIONS.find(x=>x.pages.some(p=>p[0]===sub));
+  return g?g.key:JW_SECTIONS[0].key;
+}
+function goJwZone(key){
+  const g=JW_SECTIONS.find(x=>x.key===key);
+  if(!g)return;
+  const last=JW_ZONE_LAST[key];
+  const target=(last&&g.pages.some(p=>p[0]===last))?last:g.pages[0][0];
+  go("jw",target);
+}
 function renderJwSubtabs(sub){
-  return `<div class="subtabs jwgrouped">${JW_SECTIONS.map(g=>
-    `<div class="jwsec"><div class="jwsec-title"><span class="jwsec-dot"></span>${g.name}</div><div class="jwsec-items">`+
-    g.pages.map(t=>`<div class="stab${sub===t[0]?" active":""}" data-sub="${t[0]}">${t[1]}</div>`).join("")+
-    `</div></div>`).join("")}</div>`;
+  const zk=jwZoneOf(sub),g=JW_SECTIONS.find(x=>x.key===zk)||JW_SECTIONS[0];
+  return `<div class="subtabs jwzonebar">`+
+    `<div class="jwzones">${JW_SECTIONS.map(x=>`<div class="jwzone${x.key===zk?" active":""}" data-zone="${x.key}">${x.name}</div>`).join("")}</div>`+
+    `<div class="jwitems">${g.pages.map(t=>`<div class="stab${sub===t[0]?" active":""}" data-sub="${t[0]}">${t[1]}</div>`).join("")}</div>`+
+    `</div>`;
 }
 function renderJw(){
   let sub=State.sub.jw||"manage";
@@ -5475,6 +5502,8 @@ function renderJw(){
   /* v142：旧深链 roster/transfer 并入学生追踪；趋势追踪取消改道学生追踪 */
   if(sub==="roster"||sub==="transfer"){State.sub.stu=sub;sub="stu";State.sub.jw="stu";}
   if(sub==="trend"){State.sub.stu=State.sub.stu||"roster";sub="stu";State.sub.jw="stu";}
+  /* v236：记忆每个分区上次打开的功能页，切回分区时直达 */
+  JW_ZONE_LAST[jwZoneOf(sub)]=sub;
   const f={
     manage:jwManage,overview:jwOverview,classes:jwClasses,subject:jwSubject,teachers:jwTeachers,
     stu:jwStu,tmap:jwTmap,tprofile:tprofileView,workload:workloadView,plan:jwPlan,arrange:jwArrange,dataio:jwDataio,elist:jwElist,invig:invigView,invigStat:invigStatView,
