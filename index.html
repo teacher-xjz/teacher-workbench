@@ -13794,7 +13794,7 @@ function jwDashboard(){
   const cfgRounds=(typeof invigCfg==="function")?Math.max(1,Number(invigCfg().rounds)||7):0;
   const maxWeeklyRound=Math.max(0,...[...weeklyRounds].map(x=>Number(x)||0));
   const pendingRound=cfgRounds>maxWeeklyRound?(maxWeeklyRound+1):0;
-  const hasExams=(typeof examsSorted==="function")&&examsSorted().length>0;
+  const hasExams=Array.isArray(State.data.exams)&&(typeof examsSorted==="function")&&examsSorted().length>0;
   const sealed=typeof termSealed==="function"?termSealed():false;
   const pct=n=>sumAll?((n/sumAll)*100).toFixed(1):"0.0";
   const card=(label,val,sub)=>`<div style="background:var(--muted);border-radius:10px;padding:13px 14px;min-width:0">
