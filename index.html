@@ -12880,82 +12880,105 @@ const INVIG_TPL_PRINT_SUBJ=[
   [["语文:18:50-19:40","英语:18:50-19:40"],["数学:19:50-20:40","化学/政治:19:50-20:40"],["物理/历史:20:50-21:40","生物/地理:20:50-21:40"]]
 ];
 
-/* ===== v232 学期基准时段表（打印总表用，随届归档） =====
-   一期开学定一次、所有轮次共用；基准分两套组合（用户 12-24 拍板保留选择权）：
-   A＝模板第 1~4 轮口径（历史/化学等单独成科），B＝第 5 轮起口径（化学/政治、物理/历史等合并科）。
-   meta.invigSubjBase={A:[[l,r]×3],B:[[l,r]×3]}：格子留空＝回退内置模板默认；下一届开学自动回默认。
-   meta.invigRoundMode={1:"A"|"B",...}：每轮用哪套组合；未设置时默认 1~4 轮 A、5 轮起 B（与模板一致）。
-   兼容 v231 的 meta.invigSubjTimes（8 块逐轮覆盖）：无 invigSubjBase 时自动换算（第 1 块→A、第 5 块→B）。
+/* ===== v232 学期基准考试时间 + 逐轮科目组合（打印总表用） =====
+   时间与组合分离（用户 12-24 拍板）：
+   ① 时间：meta.invigSlotTimes=[t1,t2,t3]（三段考试时间），一期定一次、所有轮次所有科目行统一替换；
+      留空＝回退模板默认时间。科目组合保留模板逐块安排（第 1~4 轮各有变体、第 5~8 轮相同），不强行统一。
+   ② 组合例外：meta.invigSubjTimes（v231 格式，8 块逐轮覆盖）继续支持——个别轮组合与模板不同时按轮覆盖，
+      覆盖格若自含时间（如「语文:19:00-19:50」）则不再被基准时间替换，留空格回退模板。
+   封存学期时两项随届归档，下一届开学自动回模板默认。
    仅影响「🖨 打印本轮总表」；「导出周练值守表（模板格式）」沿用手工 xlsx 模板固定文字。 */
-function invigSubjBase(){
-  const DEF=(typeof INVIG_TPL_PRINT_SUBJ!=="undefined")?INVIG_TPL_PRINT_SUBJ:[];
-  const dA=(DEF[0]||[["",""],["",""],["",""]]).map(p=>[p[0]||"",p[1]||""]);
-  const dB=(DEF[4]||dA).map(p=>[p[0]||"",p[1]||""]);
-  const cell=(v,d)=>(v!=null&&String(v).trim()!=="")?String(v).trim():d;
-  const norm=(grid,def)=>def.map((p,j)=>{
-    const x=(Array.isArray(grid)&&Array.isArray(grid[j]))?grid[j]:[];
-    return [cell(x[0],p[0]),cell(x[1],p[1])];
-  });
-  const o=metaGet("invigSubjBase",null);
-  if(o&&typeof o==="object"&&!Array.isArray(o))return {A:norm(o.A,dA),B:norm(o.B,dB)};
-  /* v231 旧数据迁移：8 块覆盖 → A 取第 1 块、B 取第 5 块 */
-  const old=metaGet("invigSubjTimes",null);
-  if(Array.isArray(old)&&old.length)return {A:norm(old[0],dA),B:norm(old[4],dB)};
-  return {A:dA,B:dB};
+function invigSubjSplit(txt){
+  const m=/^(.*?):(\d{1,2}:\d{2}\s*-\s*\d{1,2}:\d{2})$/.exec(String(txt||"").trim());
+  return m?[m[1],m[2].replace(/\s/g,"")]:[String(txt||"").trim(),""];
 }
-function invigRoundMode(round){
-  const m=metaGet("invigRoundMode",null);
-  const v=(m&&typeof m==="object"&&!Array.isArray(m))?m[round]:null;
-  if(v==="A"||v==="B")return v;
-  return Number(round)<=4?"A":"B";
+function invigSlotTimes(){
+  const DEF=(typeof INVIG_TPL_PRINT_SUBJ!=="undefined"&&INVIG_TPL_PRINT_SUBJ[0])
+    ?INVIG_TPL_PRINT_SUBJ[0].map(p=>invigSubjSplit(p[1])[1]):[];
+  const o=metaGet("invigSlotTimes",null);
+  const cell=(v,d)=>(v!=null&&String(v).trim()!=="")?String(v).trim():d;
+  return [0,1,2].map(j=>cell(Array.isArray(o)?o[j]:null,DEF[j]||""));
 }
 function invigSubjTimes(round){
-  const b=invigSubjBase();
-  return b[invigRoundMode(round)]||b.A;
+  const blk=Math.min(Math.max(Number(round)||1,1),8);
+  const DEF=(typeof INVIG_TPL_PRINT_SUBJ!=="undefined")?INVIG_TPL_PRINT_SUBJ:[];
+  const base=(DEF[blk-1]||[["",""],["",""],["",""]]).map(p=>[p[0]||"",p[1]||""]);
+  const o=metaGet("invigSubjTimes",null);
+  const ov=(Array.isArray(o)&&o[blk-1])||[];
+  const cell=(v,d)=>(v!=null&&String(v).trim()!=="")?String(v).trim():d;
+  const slots=invigSlotTimes();
+  return base.map((p,j)=>{
+    const x=Array.isArray(ov[j])?ov[j]:[];
+    let left=cell(x[0],p[0]),right=cell(x[1],p[1]);
+    const st=slots[j];
+    if(st){
+      const apply=txt=>{const sp=invigSubjSplit(txt);return sp[1]?txt:(sp[0]?sp[0]+":"+st:txt);};
+      left=apply(left);right=apply(right);
+    }
+    return [left,right];
+  });
 }
 ACTIONS.invigSubjTimesModal=()=>{
   const ds=typeof invigRoundDates==="function"?invigRoundDates():[];
-  const b=invigSubjBase(),CN=["一","二","三","四","五","六","七","八"];
+  const slots=invigSlotTimes(),CN=["一","二","三","四","五","六","七","八"];
   const N=Math.min(Math.max(ds.length,1),20);
-  const grid=(t,label,hint)=>{
-    let h=`<div style="margin:10px 0 4px;font-weight:600">${label}</div>`;
-    if(hint)h+=`<div style="font-size:11.5px;color:var(--muted-foreground);margin:-2px 0 6px">${hint}</div>`;
-    b[t].forEach((p,j)=>{
-      h+=`<div class="frow" style="gap:8px;margin-bottom:6px">
-        <input class="ivb" data-t="${t}" data-j="${j}" data-k="0" value="${escA(p[0]||"")}" placeholder="左栏（如 语文:18:50-19:40）" style="flex:1;min-width:200px">
-        <input class="ivb" data-t="${t}" data-j="${j}" data-k="1" value="${escA(p[1]||"")}" placeholder="右栏（如 英语:18:50-19:40）" style="flex:1;min-width:200px">
-      </div>`;
-    });
-    return h;
+  const fillRound=r=>{
+    const ov=(()=>{const o=metaGet("invigSubjTimes",null);return (Array.isArray(o)&&o[r-1])||[];})();
+    for(let j=0;j<3;j++)for(let k=0;k<2;k++){
+      const el=document.querySelector(`input.ivt[data-j="${j}"][data-k="${k}"]`);
+      const x=Array.isArray(ov[j])?ov[j]:[];
+      el.value=x[k]!=null?x[k]:"";
+    }
   };
-  let body=`<div class="notice blue"><b>学期基准时段表</b>：一期开学时定一次，所有轮次共用；<b>格子留空＝回退默认</b>（取自手工模板《2025级周练安排》）。组合 <b>A</b>＝第 1~4 轮口径（历史等单独成科）、<b>B</b>＝第 5 轮起口径（化学/政治等合并科），每轮用哪套在下方选择。封存学期时基准表随届归档，<b>下一届开学自动回模板默认</b>。改动只作用于「🖨 打印本轮总表」；「导出周练值守表（模板格式）」仍是模板固定文字，如需同步请在 Excel 里手动改。</div>`;
-  body+=grid("A","组合 A（第 1~4 轮口径）");
-  body+=grid("B","组合 B（第 5 轮起口径）");
-  body+=`<div style="margin:10px 0 4px;font-weight:600">每轮组合选择</div><div style="display:flex;flex-wrap:wrap;gap:8px">`;
-  for(let r=1;r<=N;r++){
-    const m=invigRoundMode(r);
-    body+=`<label style="display:inline-flex;align-items:center;gap:4px;font-size:12px">第${CN[r-1]||r}轮
-      <select class="ivm" data-r="${r}"><option value="A"${m==="A"?" selected":""}>A</option><option value="B"${m==="B"?" selected":""}>B</option></select></label>`;
+  let body=`<div class="notice blue"><b>考试时间</b>：一期定一次，<b>所有轮次统一使用</b>（科目组合仍按模板：第 1~4 轮各有安排、第 5 轮起合并科口径）；<b>留空＝模板默认</b>。封存学期时随届归档，下一届开学自动回默认。改动只作用于「🖨 打印本轮总表」；「导出周练值守表（模板格式）」仍是模板固定文字，如需同步请在 Excel 里手动改。</div>
+    <div style="margin:10px 0 4px;font-weight:600">三段考试时间（每段一行，左右栏共用）</div>`;
+  slots.forEach((t,j)=>{
+    body+=`<div class="frow" style="gap:8px;margin-bottom:6px">
+      <span style="min-width:56px;font-size:12.5px">第${j+1}段</span>
+      <input class="ivslot" data-j="${j}" value="${escA(t||"")}" placeholder="如 18:50-19:40（留空＝模板默认）" style="flex:1;min-width:200px">
+    </div>`;
+  });
+  body+=`<div style="margin:12px 0 4px;font-weight:600">某轮科目组合与模板不同？<span style="font-weight:400;font-size:12px;color:var(--muted-foreground)">（可选，留空＝沿用模板）</span></div>
+    <div class="frow" style="gap:8px;margin-bottom:6px">
+      <span style="min-width:56px;font-size:12.5px">选择轮次</span>
+      <select id="ivtRound">${Array.from({length:N},(_,i)=>`<option value="${i+1}">第${CN[i]||i+1}轮</option>`).join("")}</select>
+    </div>
+    <div style="font-size:11.5px;color:var(--muted-foreground);margin:-2px 0 6px">下方 6 格留空＝沿用模板；覆盖格若自含时间（如「语文:19:00-19:50」）则以覆盖为准</div>`;
+  for(let j=0;j<3;j++){
+    body+=`<div class="frow" style="gap:8px;margin-bottom:6px">
+      <input class="ivt" data-j="${j}" data-k="0" value="" placeholder="左栏（如 语文:18:50-19:40）" style="flex:1;min-width:200px">
+      <input class="ivt" data-j="${j}" data-k="1" value="" placeholder="右栏（如 英语:18:50-19:40）" style="flex:1;min-width:200px">
+    </div>`;
   }
-  body+=`</div>`;
-  openModal("科目考试时间设置（学期基准）",body,
+  openModal("科目考试时间设置",body,
     `<button class="btn" data-act="closeModal">取消</button><button class="btn" id="ivtReset">↺ 恢复全部默认</button><button class="btn primary" id="ivtSave">💾 保存</button>`);
+  $("#ivtRound").onchange=()=>fillRound(Number($("#ivtRound").value)||1);
   $("#ivtReset").onclick=async()=>{
-    await saveMeta("invigSubjBase",{A:[],B:[]});
-    await saveMeta("invigRoundMode",{});
-    toast("已恢复全部默认（模板时间与默认组合）");closeModal();renderKeep();
+    await saveMeta("invigSlotTimes",[]);
+    await saveMeta("invigSubjTimes",[]);
+    toast("已恢复全部默认（模板时间与组合）");closeModal();renderKeep();
   };
   $("#ivtSave").onclick=async()=>{
-    const base={A:[[],[],[]],B:[[],[],[]]};
-    document.querySelectorAll("input.ivb").forEach(el=>{
-      const t=el.dataset.t,j=+el.dataset.j,k=+el.dataset.k;
-      base[t][j][k]=el.value;
-    });
-    const mode={};
-    document.querySelectorAll("select.ivm").forEach(el=>{mode[el.dataset.r]=el.value;});
-    await saveMeta("invigSubjBase",base);
-    await saveMeta("invigRoundMode",mode);
-    toast("学期基准时段表已保存并同步，下次打印即生效");closeModal();renderKeep();
+    await saveMeta("invigSlotTimes",[0,1,2].map(j=>{
+      const el=document.querySelector(`input.ivslot[data-j="${j}"]`);
+      return el?el.value:"";
+    }));
+    const r=Number($("#ivtRound").value)||1;
+    const blk=Math.min(Math.max(r,1),8);
+    const grid=[];
+    for(let j=0;j<3;j++){
+      const row=[];
+      for(let k=0;k<2;k++){
+        const el=document.querySelector(`input.ivt[data-j="${j}"][data-k="${k}"]`);
+        row.push(el?el.value:"");
+      }
+      grid.push(row);
+    }
+    const o=metaGet("invigSubjTimes",null),arr=Array.isArray(o)?o.slice():[];
+    while(arr.length<8)arr.push([]);
+    arr[blk-1]=grid;
+    await saveMeta("invigSubjTimes",arr);
+    toast("考试时间与第 "+r+" 轮组合已保存并同步，下次打印即生效");closeModal();renderKeep();
   };
 };
 
