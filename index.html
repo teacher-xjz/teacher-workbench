@@ -12909,13 +12909,18 @@ function invigSubjTimes(round){
   const slots=invigSlotTimes();
   return base.map((p,j)=>{
     const x=Array.isArray(ov[j])?ov[j]:[];
-    let left=cell(x[0],p[0]),right=cell(x[1],p[1]);
     const st=slots[j];
-    if(st){
-      const apply=txt=>{const sp=invigSubjSplit(txt);return sp[1]?txt:(sp[0]?sp[0]+":"+st:txt);};
-      left=apply(left);right=apply(right);
-    }
-    return [left,right];
+    const mk=(ovv,def)=>{
+      const v=cell(ovv,null);
+      if(v==null){ /* 无覆盖：科目沿用模板，时间统一为学期基准 */
+        const sp=invigSubjSplit(def);
+        return st?sp[0]+":"+st:def;
+      }
+      const sp=invigSubjSplit(v);
+      if(sp[1])return v; /* 覆盖格自含时间：以覆盖为准 */
+      return st?sp[0]+":"+st:v; /* 覆盖格只有科目：配基准时间 */
+    };
+    return [mk(x[0],p[0]),mk(x[1],p[1])];
   });
 }
 ACTIONS.invigSubjTimesModal=()=>{
