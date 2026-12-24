@@ -426,7 +426,7 @@ break;case"<bookViews":;case"<bookViews>":;case"</bookViews>":break;case"<workbo
 window.ensurePptx=()=>new Promise((res,rej)=>{if(window.PptxGenJS)return res();const s=document.createElement("script");s.src="pptxgen.bundle.js";s.onload=()=>window.PptxGenJS?res():rej(new Error("组件异常"));s.onerror=()=>rej(new Error("未找到 pptxgen.bundle.js（PPT 组件需与页面同目录）"));document.head.appendChild(s);});</script>
 <script>
 "use strict";
-window.APP_VERSION="v232";
+window.APP_VERSION="v233";
 "use strict";
 /* ================= 工具 ================= */
 /* 版本号：由 build.py 注入 window.APP_VERSION，显示在顶栏标题下方 */
@@ -8703,7 +8703,7 @@ ACTIONS.kbCommitLedger=(id,btn)=>{
   const cur=State.data.arrangements.find(a=>a.id===id);
   if(!cur||!cur.result)return toast("请先完成智能编排");
   const d=typeof examDocxLast==="function"?examDocxLast():{};
-  openModal("写入大型考试监考台账",`<div class="notice blue">以你<b>手动填写</b>的考试名称与日期为准；按本次编排的考室值守人员逐条入账（一室多人按姓名拆分），<b>一场考试记 1 次监考</b>，统计与教师卡片自动更新。重复写入同一场考试会覆盖旧记录。</div>
+  openModal("写入大型考试监考台账",`<div class="notice blue">以你<b>手动填写</b>的考试名称与日期为准；按本次编排的考室值守人员逐条入账（一室多人按姓名拆分），<b>一场考试记 1 次监考</b>；<b>日语考室</b>（选科绑定或考室名含「日语」）只监考那一堂，按<b>日语单堂</b>单独计数、不计入大考全整次数。重复写入同一场考试会覆盖旧记录。</div>
     <div class="frow"><div class="field" style="flex:1"><label>考试名称</label><input id="klExam" value="${escA(d.exam||cur.name||"大型考试")}"></div>
       <div class="field" style="width:170px"><label>考试日期</label><input type="date" id="klDate" value="${escA(d.date||"")}"></div></div>
     <div class="muted" style="margin-top:6px">共 ${cur.result.arranged.length} 个考室；入账后可在「教务 → 考务 → 监考总览」一键统计一表清。</div>`,
@@ -8715,18 +8715,19 @@ ACTIONS.kbCommitLedger=(id,btn)=>{
     const batch=exam+"|"+date,term=typeof termNow==="function"?termNow():"";
     const old=(State.data.invigilate||[]).filter(r=>r.kind==="大型考试"&&r.batch===batch);
     for(const r of old)await delRec("invigilate",r.id);
-    let n=0;
+    let n=0,nj=0;
     for(const room of cur.result.arranged){
+      const jp=/日语/.test(String(room.comboBind||"")+String(room.roomName||"")); /* v233：日语考室按堂计 */
       const names=String(room.teacher||"").split(/[、,，\s/]+/).map(x=>teacherNormName(x)).filter(Boolean);
       for(const name of names){
-        await putRec("invigilate",{id:uid(),date,session:"大型考试值守",exam,
+        await putRec("invigilate",{id:uid(),date,session:jp?"日语单堂值守":"大型考试值守",exam,
           place:room.roomName+"（"+room.location+"）",teachers:name,
-          cls:room.roomName,round:"",kind:"大型考试",role:"",batch,term,note:""});
-        n++;
+          cls:room.roomName,round:"",kind:"大型考试",role:"",batch,term,jp:jp?1:"",note:""});
+        n++;if(jp)nj++;
       }
     }
     if(typeof saveMeta==="function")await saveMeta("examDocxLast",Object.assign({},examDocxLast(),{exam,date}));
-    closeModal();toast("已写入「"+exam+"」监考台账："+n+" 人次（按场去重统计），已同步");
+    closeModal();toast("已写入「"+exam+"」监考台账："+n+" 人次"+(nj?"（其中日语单堂 "+nj+" 人次，按堂计）":"（按场去重统计）")+"，已同步");
   };
 };
 
@@ -11820,7 +11821,7 @@ function tprofCard(t){
       <b style="font-weight:600">关联工作</b>
       <span class="tag" style="border-radius:999px;padding:2px 9px;font-size:11px;background:#f8fafc;border:1px solid #e2e8f0">课时 ${link.week!=null?link.week+" 节/周":"—"}</span>
       <span class="tag" style="border-radius:999px;padding:2px 9px;font-size:11px;background:#f8fafc;border:1px solid #e2e8f0">请假/代课 ${noteCnt} 条</span>
-      <span class="tag" style="border-radius:999px;padding:2px 9px;font-size:11px;background:#f8fafc;border:1px solid #e2e8f0" title="默认统计当前学期">本学期监考 ${typeof invigCountOf==="function"?invigCountOf(name):"—"} 次${typeof invigCountParts==="function"?(()=>{const p=invigCountParts(name);return `（周练 ${p.weekly} · 大考 ${p.exam}）`;})():""}</span>
+      <span class="tag" style="border-radius:999px;padding:2px 9px;font-size:11px;background:#f8fafc;border:1px solid #e2e8f0" title="默认统计当前学期">本学期监考 ${typeof invigCountOf==="function"?invigCountOf(name):"—"} 次${typeof invigCountParts==="function"?(()=>{const p=invigCountParts(name);return `（周练 ${p.weekly} · 大考 ${p.exam} · 日语单堂 ${p.jp||0}）`;})():""}</span>
       <span class="tag" style="border-radius:999px;padding:2px 9px;font-size:11px;background:#f8fafc;border:1px solid #e2e8f0">教研 — 条</span>
       <button class="btn sm" data-act="wlLeaveFor" data-name="${escA(name)}" title="查看该教师请假/代课记录或新增登记">＋ 登记 / 查看请假</button>
       ${leaveNow.length?`<span style="font-size:11.5px;color:#b45309">当前在假，代课：${esc(leaveNow.map(r=>r.cls+"班"+r.sub).join("、"))}</span>`:""}
@@ -12989,6 +12990,8 @@ ACTIONS.invigSubjTimesModal=()=>{
 
 /* ================= v219 统一监考台账统计与期末一表清 =================
    口径：周练一轮记 1 次，大型考试一场记 1 次；按 (教师, kind, batch) 去重。
+   v233 日语单堂：大考中日语考室（考室名/选科绑定含「日语」）只监考那一堂，费用不同——
+   单独计「日语单堂」数（按 场+考室 去重），不再计入大考全整次数。
    教师卡片、个人页「我的监考」、期末一表清全部从 invigilate 派生。 */
 const INVIG_KIND_WEEKLY="周练", INVIG_KIND_EXAM="大型考试";
 function invigKindOf(r){return r&&r.kind===INVIG_KIND_EXAM?INVIG_KIND_EXAM:INVIG_KIND_WEEKLY;}
@@ -12997,6 +13000,12 @@ function invigBatchOf(r){
   if(!r)return "";
   return invigKindOf(r)===INVIG_KIND_EXAM?((r.exam||"大型考试")+"|"+(r.date||"")):("周练#"+(r.round||""));
 }
+/* v233 日语单堂判定：写入时标 jp 字段；兼容旧数据按 考室名/会话 含「日语」识别 */
+function invigIsJpRec(r){
+  if(!r)return false;
+  if(r.jp===1||r.jp==="1"||r.jp===true)return true;
+  return /日语/.test(String(r.place||"")+String(r.cls||"")+String(r.session||""));
+}
 function invigTeacherNames(s){
   return String(s||"").split(/[、,，;；\s/]+/).map(x=>teacherNormName(x)).filter(Boolean);
 }
@@ -13004,19 +13013,25 @@ function invigStatMap(){
   const m={};
   (State.data.invigilate||[]).forEach(r=>{
     if(typeof termIn==="function"&&!termIn(r))return;
-    const kind=invigKindOf(r),batch=invigBatchOf(r),key=kind+"|"+batch;
+    const kind=invigKindOf(r),batch=invigBatchOf(r);
+    const jp=kind===INVIG_KIND_EXAM&&invigIsJpRec(r);
     invigTeacherNames(r.teachers).forEach(n=>{
-      const o=m[n]||(m[n]={name:n,weekly:0,exam:0,total:0,weeklySet:new Set(),examSet:new Set(),details:[]});
-      const set=kind===INVIG_KIND_WEEKLY?o.weeklySet:o.examSet;
-      if(!set.has(key)){set.add(key);o[kind===INVIG_KIND_WEEKLY?"weekly":"exam"]++;o.total++;}
-      o.details.push({date:r.date||"",kind,exam:r.exam||"",round:r.round||"",place:r.place||"",batch,teachers:r.teachers||""});
+      const o=m[n]||(m[n]={name:n,weekly:0,exam:0,jp:0,total:0,weeklySet:new Set(),examSet:new Set(),jpSet:new Set(),details:[]});
+      if(jp){
+        const key=batch+"|"+(r.place||r.cls||""); /* 一场一考室 = 1 堂 */
+        if(!o.jpSet.has(key)){o.jpSet.add(key);o.jp++;o.total++;}
+      }else{
+        const key=kind+"|"+batch,set=kind===INVIG_KIND_WEEKLY?o.weeklySet:o.examSet;
+        if(!set.has(key)){set.add(key);o[kind===INVIG_KIND_WEEKLY?"weekly":"exam"]++;o.total++;}
+      }
+      o.details.push({date:r.date||"",kind,exam:r.exam||"",round:r.round||"",place:r.place||"",batch,teachers:r.teachers||"",jp:jp?1:0});
     });
   });
   return m;
 }
 function invigCountParts(name){
   const o=invigStatMap()[teacherNormName(name||"")];
-  return o?{total:o.total,weekly:o.weekly,exam:o.exam}:{total:0,weekly:0,exam:0};
+  return o?{total:o.total,weekly:o.weekly,exam:o.exam,jp:o.jp||0}:{total:0,weekly:0,exam:0,jp:0};
 }
 function invigCountOf(name){return invigCountParts(name).total;}
 function invigMyList(name){
@@ -13042,29 +13057,36 @@ function invigStatRows(){
     .sort((a,b)=>((st[b]&&st[b].total)||0)-((st[a]&&st[a].total)||0)||natKey(a).localeCompare(natKey(b),"zh-CN"));
   const from=State.invigStatFrom||"",to=State.invigStatTo||"",kind=State.invigStatKind||"";
   return names.map((n,i)=>{
-    const o=st[n]||{weekly:0,exam:0,total:0,details:[]};
+    const o=st[n]||{weekly:0,exam:0,jp:0,total:0,details:[]};
     const det=o.details.filter(d=>(!from||!d.date||d.date>=from)&&(!to||!d.date||d.date<=to));
-    const weeklySet=new Set(),examSet=new Set();
-    det.forEach(d=>(d.kind===INVIG_KIND_WEEKLY?weeklySet:examSet).add(d.batch));
-    const w=kind===INVIG_KIND_EXAM?0:weeklySet.size,e=kind===INVIG_KIND_WEEKLY?0:examSet.size;
+    const weeklySet=new Set(),examSet=new Set(),jpSet=new Set();
+    det.forEach(d=>{
+      if(d.kind===INVIG_KIND_WEEKLY)weeklySet.add(d.batch);
+      else if(d.jp)jpSet.add(d.batch+"|"+d.place);
+      else examSet.add(d.batch);
+    });
+    const w=kind===INVIG_KIND_EXAM?0:weeklySet.size;
+    const e=kind===INVIG_KIND_WEEKLY?0:examSet.size;
+    const j=kind===INVIG_KIND_WEEKLY?0:jpSet.size;
     const labels=[];
     if(w)labels.push("周练 "+[...weeklySet].join("、"));
     if(e)labels.push("大考 "+[...examSet].join("、"));
+    if(j)labels.push("日语单堂 "+[...jpSet].map(x=>x.replace(/\|.*/,"")).join("、"));
     return {i:i+1,name:n,subj:(prof[n]&&prof[n].subj)||"",age:(prof[n]&&prof[n].age)||"",
-      weekly:w,exam:e,total:w+e,detail:labels.join("；")};
+      weekly:w,exam:e,jp:j,total:w+e+j,detail:labels.join("；")};
   }).filter(r=>!kind||r.total>0||!!prof[r.name]);
 }
 function invigStatView(){
   const ro=visitorView&&visitorView(),rows=invigStatRows();
-  const sumW=rows.reduce((a,r)=>a+r.weekly,0),sumE=rows.reduce((a,r)=>a+r.exam,0);
+  const sumW=rows.reduce((a,r)=>a+r.weekly,0),sumE=rows.reduce((a,r)=>a+r.exam,0),sumJ=rows.reduce((a,r)=>a+(r.jp||0),0);
   const body=rows.map(r=>`<tr><td>${r.i}</td><td style="font-weight:600">${esc(r.name)}</td><td>${esc(r.subj||"—")}</td>
     <td style="text-align:center">${esc(r.age||"—")}</td><td style="text-align:center">${r.weekly}</td>
-    <td style="text-align:center">${r.exam}</td><td style="text-align:center;font-weight:600">${r.total}</td>
+    <td style="text-align:center">${r.exam}</td><td style="text-align:center">${r.jp||0}</td><td style="text-align:center;font-weight:600">${r.total}</td>
     <td style="text-align:left;font-size:11.5px">${esc(r.detail||"—")}</td></tr>`).join("");
   const tname=typeof termNow==="function"?termNow():"";
-  return `<div class="card"><h3>📊 期末监考总览 · 一表清<span class="sub">${esc(tname)} · 本周练一轮记 1 次 · 大型考试一场记 1 次</span><span class="spacer"></span>
-    ${ro?"":`<button class="btn" data-act="invigExamCommit" title="粘贴监考安排文本，把已考完的大型考试补录进台账（不依赖考场编排）">＋ 大考监考入账</button><button class="btn primary" data-act="invigExportFinal">📥 一键导出监考表与一表清</button>`}</h3>
-    <div class="notice blue">默认收束到当前学期 <b>${esc(tname)}</b>，学期切换可在「设置 → 学期」操作。统计口径：周练按<b>轮</b>去重、大型考试按<b>场</b>去重，一室多人按姓名拆分；换人与月考入账后自动刷新，教师信息卡片同步显示「监考 N 次（周练 X · 大考 Y）」。</div>
+  return `<div class="card"><h3>📊 期末监考总览 · 一表清<span class="sub">${esc(tname)} · 本周练一轮记 1 次 · 大考一场记 1 次 · 日语考室按堂计</span><span class="spacer"></span>
+    ${ro?"":`<button class="btn" data-act="invigExamCommit" title="粘贴监考安排文本，把已考完的大型考试补录进台账（不依赖考场编排）">＋ 大考监考入账</button><button class="btn" data-act="invigExamManage" title="查看大考监考台账的全部场次，可删除录错的整场">🗑 场次管理</button><button class="btn primary" data-act="invigExportFinal">📥 一键导出监考表与一表清</button>`}</h3>
+    <div class="notice blue">默认收束到当前学期 <b>${esc(tname)}</b>，学期切换可在「设置 → 学期」操作。统计口径：周练按<b>轮</b>去重、大考按<b>场</b>去重；<b>日语考室</b>（考室名含「日语」）只监考那一堂，单独计<b>日语单堂</b>（按堂计、不计入大考全整次数，费用不同），一室多人按姓名拆分；换人与入账后自动刷新，教师卡片同步显示「监考 N 次（周练 X · 大考 Y · 日语单堂 Z）」。</div>
     <div class="frow" style="gap:10px;flex-wrap:wrap;margin-bottom:10px">
       <div class="field" style="width:150px"><label>起始日期</label><input type="date" id="stFrom" value="${escA(State.invigStatFrom||"")}"></div>
       <div class="field" style="width:150px"><label>截止日期</label><input type="date" id="stTo" value="${escA(State.invigStatTo||"")}"></div>
@@ -13078,10 +13100,11 @@ function invigStatView(){
     <div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:10px">
       <div style="background:var(--muted);border-radius:8px;padding:8px 14px;min-width:130px"><div style="font-size:11.5px;color:var(--muted-foreground)">教师人数</div><div style="font-size:19px;font-weight:600">${rows.length}</div></div>
       <div style="background:var(--muted);border-radius:8px;padding:8px 14px;min-width:130px"><div style="font-size:11.5px;color:var(--muted-foreground)">周练值守</div><div style="font-size:19px;font-weight:600">${sumW}</div><div style="font-size:11px;color:var(--muted-foreground)">人次（按轮）</div></div>
-      <div style="background:var(--muted);border-radius:8px;padding:8px 14px;min-width:130px"><div style="font-size:11.5px;color:var(--muted-foreground)">大型考试值守</div><div style="font-size:19px;font-weight:600">${sumE}</div><div style="font-size:11px;color:var(--muted-foreground)">人次（按场）</div></div>
-      <div style="background:var(--muted);border-radius:8px;padding:8px 14px;min-width:130px"><div style="font-size:11.5px;color:var(--muted-foreground)">合计</div><div style="font-size:19px;font-weight:600">${sumW+sumE}</div></div>
+      <div style="background:var(--muted);border-radius:8px;padding:8px 14px;min-width:130px"><div style="font-size:11.5px;color:var(--muted-foreground)">大考全整</div><div style="font-size:19px;font-weight:600">${sumE}</div><div style="font-size:11px;color:var(--muted-foreground)">人次（按场）</div></div>
+      <div style="background:var(--muted);border-radius:8px;padding:8px 14px;min-width:130px"><div style="font-size:11.5px;color:var(--muted-foreground)">日语单堂</div><div style="font-size:19px;font-weight:600">${sumJ}</div><div style="font-size:11px;color:var(--muted-foreground)">堂（按堂计）</div></div>
+      <div style="background:var(--muted);border-radius:8px;padding:8px 14px;min-width:130px"><div style="font-size:11.5px;color:var(--muted-foreground)">合计</div><div style="font-size:19px;font-weight:600">${sumW+sumE+sumJ}</div></div>
     </div>
-    <div style="max-height:560px;overflow:auto"><table class="tb"><thead><tr><th>#</th><th>教师</th><th>任教学科</th><th>年龄</th><th>周练次数</th><th>大考次数</th><th>合计</th><th>明细（轮次／考试）</th></tr></thead><tbody>${body}</tbody></table></div>
+    <div style="max-height:560px;overflow:auto"><table class="tb"><thead><tr><th>#</th><th>教师</th><th>任教学科</th><th>年龄</th><th>周练次数</th><th>大考次数</th><th>日语单堂</th><th>合计</th><th>明细（轮次／考试）</th></tr></thead><tbody>${body}</tbody></table></div>
   </div>`;
 }
 ACTIONS.invigStatFilter=()=>{
@@ -13091,6 +13114,36 @@ ACTIONS.invigStatFilter=()=>{
   render();
 };
 ACTIONS.invigStatReset=()=>{State.invigStatFrom="";State.invigStatTo="";State.invigStatKind="";render();};
+/* ===== v233 大考监考场次管理：按「考试名称|日期」列场，整场删除（录错名称/日期时先删再重录） ===== */
+ACTIONS.invigExamManage=()=>{
+  const rows=(State.data.invigilate||[]).filter(r=>r&&r.kind===INVIG_KIND_EXAM);
+  if(!rows.length)return toast("暂无大考监考台账记录");
+  const grp={};
+  rows.forEach(r=>{
+    const b=r.batch||(r.exam||"大型考试")+"|"+(r.date||"");
+    const g=grp[b]||(grp[b]={batch:b,exam:r.exam||"",date:r.date||"",term:r.term||"",n:0,jp:0,rooms:new Set()});
+    g.n++;if(invigIsJpRec(r))g.jp++;if(r.place)g.rooms.add(r.place);
+  });
+  const list=Object.values(grp).sort((a,b)=>String(b.date).localeCompare(String(a.date)));
+  let body=`<div class="notice blue">按「考试名称|日期」一场一条；<b>删除整场不可恢复</b>（删除后教师卡监考次数同步减少）。名称或日期录错时：先删掉错的那场，再用正确的名称/日期重新入账。</div>
+    <table class="tb"><thead><tr><th>考试名称</th><th>日期</th><th>学期</th><th>人次</th><th>考室数</th><th>其中日语堂</th><th>操作</th></tr></thead><tbody>`;
+  list.forEach(g=>{
+    body+=`<tr><td>${esc(g.exam)}</td><td>${esc(g.date)}</td><td>${esc(g.term||"—")}</td>
+      <td style="text-align:center">${g.n}</td><td style="text-align:center">${g.rooms.size}</td><td style="text-align:center">${g.jp||0}</td>
+      <td><button class="btn sm" data-act="invigExamDelBatch" data-b="${escA(g.batch)}">🗑 删除该场</button></td></tr>`;
+  });
+  body+=`</tbody></table>`;
+  openModal("大考监考场次管理",body,`<button class="btn" data-act="closeModal">关闭</button>`);
+};
+ACTIONS.invigExamDelBatch=async(id,btn)=>{
+  const batch=btn&&btn.dataset?btn.dataset.b:"";
+  const rows=(State.data.invigilate||[]).filter(r=>r&&r.kind===INVIG_KIND_EXAM&&r.batch===batch);
+  if(!rows.length)return toast("未找到该场记录（可能已被删除）");
+  const p=batch.lastIndexOf("|"),exam=p>0?batch.slice(0,p):batch,date=p>0?batch.slice(p+1):"";
+  if(!confirm(`确定删除「${exam}」${date} 这一场共 ${rows.length} 条监考记录？删除后不可恢复。`))return;
+  for(const r of rows)await delRec("invigilate",r.id);
+  closeModal();toast("已删除「"+exam+"」"+date+"：共 "+rows.length+" 条记录，已同步");render();
+};
 /* ===== v225 大考监考补录入账：粘贴监考安排文本 → 台账（不依赖考场编排） =====
    口径：一场考试（考试名|日期）记 1 次，batch=exam|date，重复入账覆盖旧记录；
    与考场编排「写入监考台账」汇进同一本台账，教师卡与一表清自动刷新。 */
@@ -13151,22 +13204,25 @@ ACTIONS.invigExamCommit=()=>{
       const batch=exam+"|"+date,term=typeof termNow==="function"?termNow():"";
       const old=(State.data.invigilate||[]).filter(x=>x.kind===INVIG_KIND_EXAM&&x.batch===batch);
       for(const x of old)await delRec("invigilate",x.id);
-      let n=0;
-      for(const p of r.rows)for(const name of p.names){
-        await putRec("invigilate",{id:uid(),date,session:"大型考试值守",exam,place:p.room,teachers:name,cls:p.room,round:"",kind:INVIG_KIND_EXAM,role:"",batch,term,note:""});
-        n++;
+      let n=0,nj=0;
+      for(const p of r.rows){
+        const jp=/日语/.test(String(p.room||"")); /* v233：考室名带「日语」→ 日语单堂，按堂计 */
+        for(const name of p.names){
+          await putRec("invigilate",{id:uid(),date,session:jp?"日语单堂值守":"大型考试值守",exam,place:p.room,teachers:name,cls:p.room,round:"",kind:INVIG_KIND_EXAM,role:"",batch,term,jp:jp?1:"",note:""});
+          n++;if(jp)nj++;
+        }
       }
       if(typeof saveMeta==="function"&&typeof examDocxLast==="function")await saveMeta("examDocxLast",Object.assign({},examDocxLast(),{exam,date}));
-      closeModal();toast("已入账「"+exam+"」："+r.rows.length+" 考室 "+n+" 人次（一场记 1 次），教师卡已刷新");render();
+      closeModal();toast("已入账「"+exam+"」："+r.rows.length+" 考室 "+n+" 人次"+(nj?"（其中日语单堂 "+nj+" 人次，按堂计）":"")+"，教师卡已刷新");render();
     }finally{btn.dataset.busy="";btn.textContent="⬆️ 确认入账";}
   };
 };
 ACTIONS.invigExportFinal=()=>{
-  const rows=invigStatRows(),aoa=[["序号","教师","任教学科","年龄","周练次数","大型考试次数","合计","明细（轮次/考试）"]];
-  rows.forEach(r=>aoa.push([r.i,r.name,r.subj,r.age,r.weekly,r.exam,r.total,r.detail]));
-  aoa.push(["","合计 "+rows.length+" 人","","",rows.reduce((a,r)=>a+r.weekly,0),rows.reduce((a,r)=>a+r.exam,0),rows.reduce((a,r)=>a+r.total,0),"周练按轮去重 · 大型考试按场去重"]);
+  const rows=invigStatRows(),aoa=[["序号","教师","任教学科","年龄","周练次数","大考次数","日语单堂","合计","明细（轮次/考试）"]];
+  rows.forEach(r=>aoa.push([r.i,r.name,r.subj,r.age,r.weekly,r.exam,r.jp||0,r.total,r.detail]));
+  aoa.push(["","合计 "+rows.length+" 人","","",rows.reduce((a,r)=>a+r.weekly,0),rows.reduce((a,r)=>a+r.exam,0),rows.reduce((a,r)=>a+(r.jp||0),0),rows.reduce((a,r)=>a+r.total,0),"周练按轮去重 · 大考按场去重 · 日语单堂按堂计"]);
   const wb=XLSX.utils.book_new(),ws=XLSX.utils.aoa_to_sheet(aoa);
-  ws["!cols"]=[{wch:6},{wch:12},{wch:12},{wch:6},{wch:11},{wch:13},{wch:8},{wch:60}];
+  ws["!cols"]=[{wch:6},{wch:12},{wch:12},{wch:6},{wch:11},{wch:11},{wch:11},{wch:8},{wch:60}];
   XLSX.utils.book_append_sheet(wb,ws,"监考次数一表清");
   const tname=typeof termNow==="function"?termNow():"";
   XLSX.writeFile(wb,"高2025级期末监考次数一表清_"+tname+".xlsx");
