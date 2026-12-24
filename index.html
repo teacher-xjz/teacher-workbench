@@ -426,7 +426,7 @@ break;case"<bookViews":;case"<bookViews>":;case"</bookViews>":break;case"<workbo
 window.ensurePptx=()=>new Promise((res,rej)=>{if(window.PptxGenJS)return res();const s=document.createElement("script");s.src="pptxgen.bundle.js";s.onload=()=>window.PptxGenJS?res():rej(new Error("组件异常"));s.onerror=()=>rej(new Error("未找到 pptxgen.bundle.js（PPT 组件需与页面同目录）"));document.head.appendChild(s);});</script>
 <script>
 "use strict";
-window.APP_VERSION="v233";
+window.APP_VERSION="v232";
 "use strict";
 /* ================= 工具 ================= */
 /* 版本号：由 build.py 注入 window.APP_VERSION，显示在顶栏标题下方 */
@@ -13063,7 +13063,7 @@ function invigStatView(){
     <td style="text-align:left;font-size:11.5px">${esc(r.detail||"—")}</td></tr>`).join("");
   const tname=typeof termNow==="function"?termNow():"";
   return `<div class="card"><h3>📊 期末监考总览 · 一表清<span class="sub">${esc(tname)} · 本周练一轮记 1 次 · 大型考试一场记 1 次</span><span class="spacer"></span>
-    ${ro?"":`<button class="btn" data-act="invigExamCommit" title="粘贴监考安排文本，把已考完的大型考试补录进台账（不依赖考场编排）">＋ 大考监考入账</button><button class="btn" data-act="invigExamManage" title="查看大考监考台账的全部场次，可删除录错的整场">🗑 场次管理</button><button class="btn primary" data-act="invigExportFinal">📥 一键导出监考表与一表清</button>`}</h3>
+    ${ro?"":`<button class="btn" data-act="invigExamCommit" title="粘贴监考安排文本，把已考完的大型考试补录进台账（不依赖考场编排）">＋ 大考监考入账</button><button class="btn primary" data-act="invigExportFinal">📥 一键导出监考表与一表清</button>`}</h3>
     <div class="notice blue">默认收束到当前学期 <b>${esc(tname)}</b>，学期切换可在「设置 → 学期」操作。统计口径：周练按<b>轮</b>去重、大型考试按<b>场</b>去重，一室多人按姓名拆分；换人与月考入账后自动刷新，教师信息卡片同步显示「监考 N 次（周练 X · 大考 Y）」。</div>
     <div class="frow" style="gap:10px;flex-wrap:wrap;margin-bottom:10px">
       <div class="field" style="width:150px"><label>起始日期</label><input type="date" id="stFrom" value="${escA(State.invigStatFrom||"")}"></div>
@@ -13091,36 +13091,6 @@ ACTIONS.invigStatFilter=()=>{
   render();
 };
 ACTIONS.invigStatReset=()=>{State.invigStatFrom="";State.invigStatTo="";State.invigStatKind="";render();};
-/* ===== v233 大考监考场次管理：按「考试名称|日期」列场，整场删除（录错名称/日期时先删再重录） ===== */
-ACTIONS.invigExamManage=()=>{
-  const rows=(State.data.invigilate||[]).filter(r=>r&&r.kind===INVIG_KIND_EXAM);
-  if(!rows.length)return toast("暂无大考监考台账记录");
-  const grp={};
-  rows.forEach(r=>{
-    const b=r.batch||(r.exam||"大型考试")+"|"+(r.date||"");
-    const g=grp[b]||(grp[b]={batch:b,exam:r.exam||"",date:r.date||"",term:r.term||"",n:0,rooms:new Set()});
-    g.n++;if(r.place)g.rooms.add(r.place);
-  });
-  const list=Object.values(grp).sort((a,b)=>String(b.date).localeCompare(String(a.date)));
-  let body=`<div class="notice blue">按「考试名称|日期」一场一条；<b>删除整场不可恢复</b>（删除后教师卡大考次数同步减少）。名称或日期录错时：先删掉错的那场，再用正确的名称/日期重新入账。</div>
-    <table class="tb"><thead><tr><th>考试名称</th><th>日期</th><th>学期</th><th>人次</th><th>考室数</th><th>操作</th></tr></thead><tbody>`;
-  list.forEach(g=>{
-    body+=`<tr><td>${esc(g.exam)}</td><td>${esc(g.date)}</td><td>${esc(g.term||"—")}</td>
-      <td style="text-align:center">${g.n}</td><td style="text-align:center">${g.rooms.size}</td>
-      <td><button class="btn sm" data-act="invigExamDelBatch" data-b="${escA(g.batch)}">🗑 删除该场</button></td></tr>`;
-  });
-  body+=`</tbody></table>`;
-  openModal("大考监考场次管理",body,`<button class="btn" data-act="closeModal">关闭</button>`);
-};
-ACTIONS.invigExamDelBatch=async(id,btn)=>{
-  const batch=btn&&btn.dataset?btn.dataset.b:"";
-  const rows=(State.data.invigilate||[]).filter(r=>r&&r.kind===INVIG_KIND_EXAM&&r.batch===batch);
-  if(!rows.length)return toast("未找到该场记录（可能已被删除）");
-  const p=batch.lastIndexOf("|"),exam=p>0?batch.slice(0,p):batch,date=p>0?batch.slice(p+1):"";
-  if(!confirm(`确定删除「${exam}」${date} 这一场共 ${rows.length} 条监考记录？删除后不可恢复。`))return;
-  for(const r of rows)await delRec("invigilate",r.id);
-  closeModal();toast("已删除「"+exam+"」"+date+"：共 "+rows.length+" 条记录，已同步");render();
-};
 /* ===== v225 大考监考补录入账：粘贴监考安排文本 → 台账（不依赖考场编排） =====
    口径：一场考试（考试名|日期）记 1 次，batch=exam|date，重复入账覆盖旧记录；
    与考场编排「写入监考台账」汇进同一本台账，教师卡与一表清自动刷新。 */
