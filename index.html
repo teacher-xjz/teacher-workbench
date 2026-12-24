@@ -426,7 +426,7 @@ break;case"<bookViews":;case"<bookViews>":;case"</bookViews>":break;case"<workbo
 window.ensurePptx=()=>new Promise((res,rej)=>{if(window.PptxGenJS)return res();const s=document.createElement("script");s.src="pptxgen.bundle.js";s.onload=()=>window.PptxGenJS?res():rej(new Error("组件异常"));s.onerror=()=>rej(new Error("未找到 pptxgen.bundle.js（PPT 组件需与页面同目录）"));document.head.appendChild(s);});</script>
 <script>
 "use strict";
-window.APP_VERSION="v229";
+window.APP_VERSION="v230";
 "use strict";
 /* ================= 工具 ================= */
 /* 版本号：由 build.py 注入 window.APP_VERSION，显示在顶栏标题下方 */
@@ -12231,7 +12231,7 @@ function invigWeight(age){
 /* 返回 {byCls,byT,subjOf,ageOf,exemptSet,extra,roster} */
 function invigSource(){
   const teachers=State.data.teachers||[];
-  const byCls={},byT={},subjOf={};
+  const byCls={},byT={},subjOf={},headOf={};
   INVIG_CLS.forEach(c=>byCls[c]=new Set());
   teachers.forEach(t=>{
     const s=tmapNormSubj(t.subject),c=tmapNormCls(t.cls),n=teacherNormName(t.teacher);
@@ -12239,6 +12239,12 @@ function invigSource(){
     byCls[c].add(n);(byT[n]=byT[n]||new Set()).add(c);subjOf[n]=s;
   });
   const extras=invigExtra(),exemptSet=new Set(invigExempt().map(x=>teacherNormName(x.name||x)));
+  /* v230 班主任守班规则：head 标记行（subject 为「班主任（无任课科目）」的除外——其人本身不入池也无妨） */
+  teachers.forEach(t=>{
+    if(!t||!t.head)return;
+    const c=tmapNormCls(t.cls),n=teacherNormName(t.teacher);
+    if(INVIG_CLS.includes(c)&&n&&!headOf[c])headOf[c]=n;
+  });
   /* v227 用户定案：所有考试监考名单不出现非高考科目老师——额外名单中已知非高考科（体音美/信息/通用/综合实践）教师一律不入池 */
   const subjAll={};teachers.forEach(t=>{const n=teacherNormName(t.teacher);if(n&&!subjAll[n])subjAll[n]=tmapNormSubj(t.subject);});
   const extrasSkipped=[];
@@ -12252,7 +12258,7 @@ function invigSource(){
   });
   const ageOf=invigAgeMap();
   const roster=Object.keys(byT).filter(n=>!exemptSet.has(n)).sort((a,b)=>natKey(a).localeCompare(natKey(b),"zh-CN"));
-  return {byCls,byT,subjOf,ageOf,exemptSet,extra:extras,extraSkipped:extrasSkipped,roster};
+  return {byCls,byT,subjOf,ageOf,exemptSet,extra:extras,extraSkipped:extrasSkipped,roster,headOf};
 }
 /* 核心联合编排：支持整学期一次排定，也支持从台账累计次数继续排下一轮 */
 function invigPlan(opts){
@@ -12266,9 +12272,11 @@ function invigPlan(opts){
   for(let r=startRound;r<startRound+rounds;r++){
     const used=new Set(),rows=[];
     INVIG_CLS.forEach(c=>{
+      const head=src.headOf&&src.headOf[c];
+      /* v230 规则：班主任尽量守本班 → 科任尽量守自己所教的班 → 跨班补位；同级内按 累计/年龄权重 均衡 */
       const mine=[...src.byCls[c]].filter(n=>pool.has(n)&&!used.has(n));
-      let pick=mine.slice().sort((a,b)=>(load[a]/w(a))-(load[b]/w(b))||natKey(a).localeCompare(natKey(b),"zh-CN"))[0];
-      let role="本班";
+      let pick=mine.slice().sort((a,b)=>((a===head?0:1)-(b===head?0:1))||(load[a]/w(a))-(load[b]/w(b))||natKey(a).localeCompare(natKey(b),"zh-CN"))[0];
+      let role=pick&&head&&pick===head?"班主任":"本班";
       if(!pick){
         pick=[...pool].filter(n=>!used.has(n)&&!src.byCls[c].has(n))
           .sort((a,b)=>(load[a]/w(a))-(load[b]/w(b))||natKey(a).localeCompare(natKey(b),"zh-CN"))[0];
@@ -12282,7 +12290,7 @@ function invigPlan(opts){
     out.push({round:r,rows});
   }
   const filled=out.reduce((a,g)=>a+g.rows.filter(x=>x.teacher).length,0);
-  const self=out.reduce((a,g)=>a+g.rows.filter(x=>x.role==="本班").length,0);
+  const self=out.reduce((a,g)=>a+g.rows.filter(x=>x.role==="本班"||x.role==="班主任").length,0);
   const vals=Object.values(load);
   const bands={"<35":[],"35-44":[],"45-49":[],"50-55":[],"≥56":[]};
   Object.entries(load).forEach(([n,v])=>{
@@ -12354,14 +12362,14 @@ function invigFinalPlan(opts){
   invigWeekLedger().forEach(x=>{over[x.round+"|"+x.cls]=x.teachers;});
   Object.entries(over).forEach(([k,n])=>{
     const [r,c]=k.split("|"),g=p.rounds[Number(r)-1];if(!g||!n)return;
-    const row=g.rows.find(x=>x.cls===c);if(!row)return;
-    row.teacher=n;row.role=p.src.byCls[c].has(n)?"本班":"手动";row.age=p.src.ageOf[n]||"";row.subj=p.src.subjOf[n]||"";
+      const row=g.rows.find(x=>x.cls===c);if(!row)return;
+      row.teacher=n;row.role=(p.src.headOf&&p.src.headOf[c]===n)?"班主任":(p.src.byCls[c].has(n)?"本班":"手动");row.age=p.src.ageOf[n]||"";row.subj=p.src.subjOf[n]||"";
   });
   return p;
 }
 function invigBanner(){
   const ex=invigExempt(),c=invigCfg(),ds=invigRoundDates();
-  return `<div class="notice blue"><b>周练监考口径：</b>学生坐本班教室，每轮 <b>21 个考室（1~21 班）</b>、每室 <b>1 位监考</b>；两周考完高考九科算<b>一轮</b>，一轮共用一份名单、<b>记 1 次监考</b>。本学期 <b>${ds.length} 轮</b>（轮数不固定，可增删）；放假时改该轮对应日期为<b>收假后当晚</b>，改日期不换人。监考池＝<b>高考九科任课教师</b>（体育、美术、音乐等非高考科目老师不进名单）＋自定义额外名单，<b>默认不排除任何人</b>。排定与换人均落台账并同步上云。</div>`;
+  return `<div class="notice blue"><b>周练监考口径：</b>学生坐本班教室，每轮 <b>21 个考室（1~21 班）</b>、每室 <b>1 位监考</b>；两周考完高考九科算<b>一轮</b>，一轮共用一份名单、<b>记 1 次监考</b>。本学期 <b>${ds.length} 轮</b>（轮数不固定，可增删）；放假时改该轮对应日期为<b>收假后当晚</b>，改日期不换人。排定顺序＝<b>班主任守本班 → 本班科任 → 跨班补位</b>（同级内按年龄权重均衡），监考池＝高考九科任课教师（体育、美术、音乐等非高考科目老师不进名单）。排定与换人均落台账并同步上云。</div>`;
 }
 function invigView(){
   const ro=visitorView&&visitorView(),cfg=invigCfg(),plan=invigFinalPlan(),st=plan.stats;
