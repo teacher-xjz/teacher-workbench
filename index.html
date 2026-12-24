@@ -426,7 +426,7 @@ break;case"<bookViews":;case"<bookViews>":;case"</bookViews>":break;case"<workbo
 window.ensurePptx=()=>new Promise((res,rej)=>{if(window.PptxGenJS)return res();const s=document.createElement("script");s.src="pptxgen.bundle.js";s.onload=()=>window.PptxGenJS?res():rej(new Error("组件异常"));s.onerror=()=>rej(new Error("未找到 pptxgen.bundle.js（PPT 组件需与页面同目录）"));document.head.appendChild(s);});</script>
 <script>
 "use strict";
-window.APP_VERSION="v228";
+window.APP_VERSION="v229";
 "use strict";
 /* ================= 工具 ================= */
 /* 版本号：由 build.py 注入 window.APP_VERSION，显示在顶栏标题下方 */
@@ -12623,13 +12623,34 @@ function invigPrintHead(title,meta,cols){
   h+=`<table class="ps"><thead><tr>${cols.map(c=>`<th${c.w?` style="width:${c.w}"`:""}>${esc(c.t)}</th>`).join("")}</tr></thead><tbody>`;
   return h;
 }
+/* v229 轮次总表按手工模板《2025级周练安排》块版式渲染：
+   轮次标题（第1~4轮「周练第X轮」、第5轮起「第X轮」）+ 科目时段行×3（取自模板对应块）
+   +（第5轮起）班级/值守教师表头 + 21 行「班级|值守教师」左右双栏，样式对齐模板列宽与边框。 */
 function invigPrintRound(round){
   const cfg=invigCfg(),g=invigFinalPlan().rounds[round-1];if(!g)return "";
-  let h=invigPrintHead(settings().school+"高2025级 第"+round+"轮"+(cfg.exam||"周练")+"监考安排表",
-    invigDateOf(round,cfg)+" · 学生坐本班教室 · 21 个考室 · 每室 1 位监考",
-    [{t:"考室",w:"70px"},{t:"地点"},{t:"监考教师"},{t:"任教学科"},{t:"年龄"},{t:"来源"}]);
-  g.rows.forEach(r=>{h+=`<tr><td>${esc(r.cls)}班</td><td>本班教室（${esc(r.cls)}班）</td><td>${esc(r.teacher||"—")}</td><td>${esc(r.subj||"—")}</td><td>${esc(r.age||"—")}</td><td>${esc(r.role)}</td></tr>`;});
-  return h+"</tbody></table>";
+  const ds=typeof invigRoundDates==="function"?invigRoundDates():[];
+  const CN=["一","二","三","四","五","六","七","八"];
+  const blk=Math.min(Math.max(round,1),8);
+  const subj=(typeof INVIG_TPL_PRINT_SUBJ!=="undefined"&&INVIG_TPL_PRINT_SUBJ[blk-1])||[["",""],["",""],["",""]];
+  const ttl=(typeof invigDateLabel==="function"&&ds[round-1])
+    ?((round<=4?"周练第":"第")+(CN[round-1]||round)+"轮  "+invigDateLabel(ds[round-1]))
+    :((cfg.exam||"周练")+"第"+round+"轮");
+  const rows=g.rows.slice(0,21);
+  const css=`<style>#printSheet table.iptpl td,#printSheet table.iptpl th{border:0.6px solid #000;padding:3px 4px;text-align:center;vertical-align:middle;font-size:10pt;color:#000;word-break:break-all}
+#printSheet table.iptpl .ipgap{border:none;background:none}
+#printSheet table.iptpl td.iptitle{font-weight:700;font-size:12pt;padding:6px 4px}
+#printSheet table.iptpl th{font-weight:700;background:#fff}</style>`;
+  let h=css+`<div class="pstitle">高2025级周练值守安排表</div>`;
+  h+=`<table class="ps iptpl"><colgroup><col style="width:14%"><col style="width:30%"><col style="width:8%"><col style="width:14%"><col style="width:30%"></colgroup><tbody>`;
+  h+=`<tr><td class="iptitle" colspan="5">${esc(ttl)}</td></tr>`;
+  subj.forEach(pr=>{h+=`<tr><td colspan="2">${esc(pr[0]||"")}</td><td class="ipgap"></td><td colspan="2">${esc(pr[1]||"")}</td></tr>`;});
+  if(round>=5)h+=`<tr><th>班级</th><th>值守教师</th><th class="ipgap"></th><th>班级</th><th>值守教师</th></tr>`;
+  for(let i=0;i<21;i++){
+    const r=rows[i],cls=((r&&r.cls!=null?String(r.cls):String(i+1)).replace(/班$/,""))+"班",t=(r&&r.teacher)||"";
+    h+=`<tr><td>${esc(cls)}</td><td>${esc(t)}</td><td class="ipgap"></td><td>${esc(cls)}</td><td>${esc(t)}</td></tr>`;
+  }
+  h+=`</tbody></table>`;
+  return h;
 }
 function invigPrintTeacher(){
   const p=invigFinalPlan(),cfg=invigCfg(),src=p.src;
@@ -12805,6 +12826,30 @@ function invigExportXlsxTpl(){
   toast("已按手工模板导出 "+rounds+" 轮值守表（含 Sheet2 任课表）"+(ledgerN>8?"；超过 8 轮部分请分表导出":""));
   return blob;
 }
+
+/* ===== v229 「打印本轮总表」按手工模板版式渲染 =====
+   从《2025级周练安排》模板 Sheet1 八个轮次块逐块提取的科目时段行（静态文本，原样保留）：
+   每块三行 [左栏科目:时段, 右栏科目:时段]；第 1~4 轮块（行3-5）与第 5~8 轮块（行29-31）科目组合不同。
+   打印块结构 = 轮次标题行 + 科目时段行×3 +（第5轮起）班级/值守教师表头 + 21 行「班级|值守教师」左右双栏，
+   与模板列宽/合并/边框一致；教师姓名由工作台台账实时填充。 */
+const INVIG_TPL_PRINT_SUBJ=[
+  /* 第1轮块（A2）*/
+  [["语文:18:50-19:40","英语:18:50-19:40"],["数学:19:50-20:40","历史:19:50-20:40"],["物理/政治:20:50-21:40","生物/地理:20:50-21:40"]],
+  /* 第2轮块（G2）*/
+  [["语文:18:50-19:40","英语:18:50-19:40"],["数学:19:50-20:40","历史/化学:19:50-20:40"],["物理/政治:20:50-21:40","生物/地理:20:50-21:40"]],
+  /* 第3轮块（M2）*/
+  [["语文:18:50-19:40","英语:18:50-19:40"],["数学:19:50-20:40","化学/历史:19:50-20:40"],["物理/政治:20:50-21:40","生物/地理:20:50-21:40"]],
+  /* 第4轮块（S2）*/
+  [["语文:18:50-19:40","英语:18:50-19:40"],["数学:19:50-20:40","化学/政治:19:50-20:40"],["物理/历史:20:50-21:40","生物/地理:20:50-21:40"]],
+  /* 第5轮块（A28）*/
+  [["语文:18:50-19:40","英语:18:50-19:40"],["数学:19:50-20:40","化学/政治:19:50-20:40"],["物理/历史:20:50-21:40","生物/地理:20:50-21:40"]],
+  /* 第6轮块（G28）*/
+  [["语文:18:50-19:40","英语:18:50-19:40"],["数学:19:50-20:40","化学/政治:19:50-20:40"],["物理/历史:20:50-21:40","生物/地理:20:50-21:40"]],
+  /* 第7轮块（M28）*/
+  [["语文:18:50-19:40","英语:18:50-19:40"],["数学:19:50-20:40","化学/政治:19:50-20:40"],["物理/历史:20:50-21:40","生物/地理:20:50-21:40"]],
+  /* 第8轮块（S28）*/
+  [["语文:18:50-19:40","英语:18:50-19:40"],["数学:19:50-20:40","化学/政治:19:50-20:40"],["物理/历史:20:50-21:40","生物/地理:20:50-21:40"]]
+];
 
 /* ================= v219 统一监考台账统计与期末一表清 =================
    口径：周练一轮记 1 次，大型考试一场记 1 次；按 (教师, kind, batch) 去重。
