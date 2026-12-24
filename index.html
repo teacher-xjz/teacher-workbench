@@ -75,6 +75,13 @@ input,select,textarea{font-family:inherit;font-size:14px;color:var(--text)}
 .subtabs::-webkit-scrollbar{display:none}
 .subtabs .stab{flex:0 0 auto;padding:6px 14px;border-radius:20px;background:var(--card);color:var(--text2);cursor:pointer;font-size:13px;border:1px solid var(--line);user-select:none}
 .subtabs .stab.active{background:var(--primary);color:#fff;border-color:var(--primary);font-weight:600}
+/* v235 方案A：年级子标签四区分组条（纯视觉分组，不改路由与深链） */
+.subtabs.jwgrouped{display:block;overflow:visible;padding:0 0 10px}
+.jwsec{margin-bottom:8px}
+.jwsec-title{display:flex;align-items:center;gap:7px;font-size:12px;color:var(--text2);margin:0 0 4px}
+.jwsec-title:after{content:"";flex:1;height:1px;background:var(--line)}
+.jwsec-dot{width:7px;height:7px;border-radius:50%;background:var(--primary);flex:0 0 auto}
+.jwsec-items{display:flex;gap:6px;flex-wrap:wrap}
 .grouptabs{display:flex;gap:4px;overflow-x:auto;padding:2px 0 0;flex-wrap:wrap;scrollbar-width:none}
 .grouptabs::-webkit-scrollbar{display:none}
 .grouptabs .gtab{flex:0 0 auto;padding:8px 16px;border-radius:10px 10px 0 0;color:var(--text2);cursor:pointer;font-size:14px;font-weight:600;user-select:none;border-bottom:2px solid transparent;white-space:nowrap}
@@ -426,7 +433,7 @@ break;case"<bookViews":;case"<bookViews>":;case"</bookViews>":break;case"<workbo
 window.ensurePptx=()=>new Promise((res,rej)=>{if(window.PptxGenJS)return res();const s=document.createElement("script");s.src="pptxgen.bundle.js";s.onload=()=>window.PptxGenJS?res():rej(new Error("组件异常"));s.onerror=()=>rej(new Error("未找到 pptxgen.bundle.js（PPT 组件需与页面同目录）"));document.head.appendChild(s);});</script>
 <script>
 "use strict";
-window.APP_VERSION="v234";
+window.APP_VERSION="v235";
 "use strict";
 /* ================= 工具 ================= */
 /* 版本号：由 build.py 注入 window.APP_VERSION，显示在顶栏标题下方 */
@@ -3608,7 +3615,8 @@ function bzrProfileView(){
     .filter(s=>!auto||s.id!==auto.id);
   return `<div class="card"><h3>📇 学生档案<span class="sub">输姓名调阅 · 为全年级预留（班级可切换）</span><span class="spacer"></span>
     <select class="searchbox" id="profCls" style="max-width:120px"><option value="all"${sc==="all"?" selected":""}>全年级</option>${clss.map(c=>`<option value="${escA(c)}"${sc===c?" selected":""}>${escA(clsLabel(c))}</option>`).join("")}</select>
-    <a href="javascript:void(0)" data-go="set" data-sub="upload" style="font-size:12px;color:var(--blue)">📥 批量导入入口 →</a></h3>
+    <a href="javascript:void(0)" data-go="set" data-sub="upload" style="font-size:12px;color:var(--blue)">📥 批量导入入口 →</a>
+    <a href="javascript:void(0)" data-go="jw" data-sub="tprofile" style="font-size:12px;color:var(--blue)" title="切换到教师档案查阅">👩‍🏫 查教师档案 →</a></h3>
     <div style="display:flex;gap:8px;margin-bottom:10px"><input id="profQ" placeholder="输入学生姓名（支持部分字）" value="${escA(State.bzrQ||"")}" style="max-width:280px">
     ${(q||State.bzrSelId)?`<button class="btn sm" data-act="profClear" title="清空搜索与选中，回到默认名单">✕ 清空</button>`:""}
     <span class="muted" style="align-self:center">${q?esc(sc==="all"?"全年级":sc+"班")+" · "+matched.length+" 人匹配":""}</span></div>
@@ -5441,31 +5449,50 @@ const JW_GROUPS=[
   {key:"kb",icon:"clip",name:"考务",pages:[["plan","考试日程"],["elist","应考名单"],["arrange","考场编排"],["invig","周练监考"],["invigStat","监考总览"]]},
 ];
 const JW_TABS=JW_GROUPS.flatMap(g=>g.pages);
+/* v235 方案A：年级子标签按用户四工作分区重排并加视觉分组条；
+   JW_GROUPS 保留为旧深链/历史测试的兼容常量，不再驱动渲染。 */
+const JW_SECTIONS=[
+  {key:"affair",name:"事务安排",pages:[["plan","考试日程"],["elist","应考名单"],["arrange","考场编排"],["invig","周练监考"]]},
+  {key:"info",name:"信息查阅",pages:[["tprofile","教师档案"],["tmap","教师任课"],["stu","学生追踪"]]},
+  {key:"analysis",name:"成绩分析",pages:[["manage","考试与成绩"],["overview","年级总览"],["classes","班级对比"],["subject","单科分析"],["teachers","教师对比"],["focus","重点关注"]]},
+  {key:"stat",name:"数据统计",pages:[["dashboard","统计看板"],["workload","课时统计"],["invigStat","监考总览"],["dataio","数据导出与纠错"]]}
+];
+const JW_TABS_V235=JW_SECTIONS.flatMap(g=>g.pages);
+function renderJwSubtabs(sub){
+  return `<div class="subtabs jwgrouped">${JW_SECTIONS.map(g=>
+    `<div class="jwsec"><div class="jwsec-title"><span class="jwsec-dot"></span>${g.name}</div><div class="jwsec-items">`+
+    g.pages.map(t=>`<div class="stab${sub===t[0]?" active":""}" data-sub="${t[0]}">${t[1]}</div>`).join("")+
+    `</div></div>`).join("")}</div>`;
+}
 function renderJw(){
   let sub=State.sub.jw||"manage";
   /* v80：全局统计口径收口到「设置→成绩统计口径」；旧深链 jw/lines 自动改道 */
   if(sub==="lines"){sub="manage";State.sub.jw="manage";}
   /* v111：学生查询页移除（查人统一走班主任学生档案页，全局搜索直达）；旧深链自动改道 */
   if(sub==="students"){State.route="bzr";State.sub.bzr="profile";State.sub.jw="manage";return bzrProfileView();}
-  /* v142：旧深链 roster/transfer/watch 并入学生追踪；趋势追踪取消改道学生追踪 */
-  if(sub==="roster"||sub==="transfer"||sub==="watch"){State.sub.stu=sub;sub="stu";State.sub.jw="stu";}
+  /* v235：重点关注从学生追踪迁入成绩分析，旧深链 watch 自动改道 focus */
+  if(sub==="watch"){sub="focus";State.sub.jw="focus";}
+  /* v142：旧深链 roster/transfer 并入学生追踪；趋势追踪取消改道学生追踪 */
+  if(sub==="roster"||sub==="transfer"){State.sub.stu=sub;sub="stu";State.sub.jw="stu";}
   if(sub==="trend"){State.sub.stu=State.sub.stu||"roster";sub="stu";State.sub.jw="stu";}
   const f={
     manage:jwManage,overview:jwOverview,classes:jwClasses,subject:jwSubject,teachers:jwTeachers,
     stu:jwStu,tmap:jwTmap,tprofile:tprofileView,workload:workloadView,plan:jwPlan,arrange:jwArrange,dataio:jwDataio,elist:jwElist,invig:invigView,invigStat:invigStatView,
+    focus:jwWatch,dashboard:(typeof jwDashboard==="function"?jwDashboard:jwManage),
   }[sub]||jwManage;
   renderJw.after=f&&f.after;
-  return `<div class="subtabs">${JW_TABS.map(t=>`<div class="stab${sub===t[0]?" active":""}" data-sub="${t[0]}">${t[1]}</div>`).join("")}</div>`+f();
+  return renderJwSubtabs(sub)+f();
 }
-/* v142 学生追踪：名册/异动/关注 三合一，页内轻量切换（非导航条样式） */
+/* v235 学生追踪：重点关注已迁入成绩分析，页内仅保留名册/异动两项 */
 function jwStu(){
-  const inner=(["roster","transfer","watch"].indexOf(State.sub.stu)>=0)?State.sub.stu:"roster";
+  const inner=(["roster","transfer"].indexOf(State.sub.stu)>=0)?State.sub.stu:"roster";
   State.sub.stu=inner;
-  const tabs=[["roster","学生名册"],["transfer","异动记录"],["watch","重点关注"]];
-  const fv={roster:()=>crudView("students",CRUDCFG.students),transfer:jwTransfer,watch:jwWatch}[inner];
+  const tabs=[["roster","学生名册"],["transfer","异动记录"]];
+  const fv={roster:()=>crudView("students",CRUDCFG.students),transfer:jwTransfer}[inner];
   jwStu._after=(fv&&fv.after)?fv.after:null;
   return `<div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:2px 0 10px">
     <h3 style="margin:0">👨‍🎓 学生追踪</h3>
+    <a href="javascript:void(0)" data-go="bzr" data-sub="profile" style="font-size:12px;color:var(--blue)" title="按姓名查阅学生档案">📇 查学生档案 →</a>
     <div style="display:inline-flex;gap:4px;margin-left:auto;background:#eef1f6;border-radius:999px;padding:3px">
       ${tabs.map(t=>`<div class="stuTab" data-stutab="${t[0]}" style="padding:4px 14px;border-radius:999px;font-size:12.5px;cursor:pointer;user-select:none;${inner===t[0]?"background:var(--primary);color:#fff;font-weight:600":"color:var(--text2)"}">${t[1]}</div>`).join("")}
     </div></div>`+fv();
@@ -7876,7 +7903,13 @@ function kbFilterNine(list){
   const subjAll={};(State.data.teachers||[]).forEach(t=>{const n=teacherNormName(t.teacher);if(n&&!subjAll[n])subjAll[n]=tmapNormSubj(t.subject);});
   const nine=typeof INVIG_NINE!=="undefined"?INVIG_NINE:["语文","数学","外语","物理","化学","生物","历史","政治","地理"];
   const keep=[],cut=[];
-  list.forEach(n=>{const s=subjAll[teacherNormName(n)];(s!=null&&!nine.includes(s)?cut:keep).push(n);});
+  list.forEach(n=>{
+    const s=subjAll[teacherNormName(n)];
+    if(s!=null&&!nine.includes(s)){
+      /* v235 条件式白名单：非高考科但勾选「班主任」者放行（如 21 班班主任赵洲） */
+      if(typeof invigHeadExempt==="function"&&invigHeadExempt(n))keep.push(n);else cut.push(n);
+    }else keep.push(n);
+  });
   return {keep,cut};
 }
 
@@ -11847,7 +11880,8 @@ function tprofileView(){
     <button class="btn sm" data-act="wlLedgerGo">📋 请假·代课总览</button>
     <button class="btn sm primary" data-act="tprofUpload">📥 上传教师信息表</button>
     ${tprofIsCustom()?`<button class="btn sm" data-act="tprofReset">↩ 恢复内置基线</button>`:""}
-    <a href="javascript:void(0)" data-go="set" data-sub="upload" style="font-size:12px;color:var(--blue)">📥 批量导入入口 →</a></h3>
+    <a href="javascript:void(0)" data-go="set" data-sub="upload" style="font-size:12px;color:var(--blue)">📥 批量导入入口 →</a>
+    <a href="javascript:void(0)" data-go="bzr" data-sub="profile" style="font-size:12px;color:var(--blue)" title="切换到学生档案查阅">🎓 查学生档案 →</a></h3>
     <div class="notice blue" style="margin:8px 0">主档来自《高2025级教务信息表》（89 人），按身份证并集补资格证学科、办公室与班主任；任教班级取「教师任课」实时对照，周课时与重点班/行政职务/缺代课取「课时统计」；在假状态由「请假·代课总览」按起止日期自动派生，<b>已离职教师默认不列名册</b>（可勾选显示）。</div>
     <div style="display:flex;gap:8px;margin-bottom:10px;align-items:center"><input id="tprofQ" placeholder="输入教师姓名 / 学科 / 办公室" value="${escA(q)}" style="max-width:280px">
     <label style="font-size:12.5px;cursor:pointer;user-select:none;white-space:nowrap"><input type="checkbox" id="tprofShowQuit"${State.tprofShowQuit?" checked":""}> 显示已离职</label>
@@ -12240,6 +12274,16 @@ function invigWeight(age){
   return a<35?3:a<45?2:a<50?1.2:a<56?0.7:0.35;
 }
 /* 返回 {byCls,byT,subjOf,ageOf,exemptSet,extra,roster} */
+/* v235 条件式白名单：非高考科但勾选「班主任」的教师放行（当前仅 21 班班主任赵洲·体育命中，未来同类自动适用） */
+function invigHeadNames(){
+  const s=new Set();
+  (State.data.teachers||[]).forEach(t=>{if(t&&t.head){const n=teacherNormName(t.teacher);if(n)s.add(n);}});
+  return s;
+}
+function invigHeadExempt(name){
+  const n=teacherNormName(name);
+  return !!n&&invigHeadNames().has(n);
+}
 function invigSource(){
   const teachers=State.data.teachers||[];
   const byCls={},byT={},subjOf={},headOf={};
@@ -12256,13 +12300,19 @@ function invigSource(){
     const c=tmapNormCls(t.cls),n=teacherNormName(t.teacher);
     if(INVIG_CLS.includes(c)&&n&&!headOf[c])headOf[c]=n;
   });
-  /* v227 用户定案：所有考试监考名单不出现非高考科目老师——额外名单中已知非高考科（体音美/信息/通用/综合实践）教师一律不入池 */
+  /* v227 用户定案：所有考试监考名单不出现非高考科目老师；v235 条件式例外：非高考科且勾选「班主任」者放行并入候选池（守本班） */
   const subjAll={};teachers.forEach(t=>{const n=teacherNormName(t.teacher);if(n&&!subjAll[n])subjAll[n]=tmapNormSubj(t.subject);});
+  Object.keys(headOf).forEach(c=>{
+    const n=headOf[c],s=subjAll[n];
+    if(s&&!INVIG_NINE.includes(s)&&invigHeadExempt(n)){
+      byCls[c].add(n);(byT[n]=byT[n]||new Set()).add(c);if(!subjOf[n])subjOf[n]=s;
+    }
+  });
   const extrasSkipped=[];
   extras.forEach(x=>{
     const n=teacherNormName(x.name||""),c=tmapNormCls(x.cls);
     if(!n||exemptSet.has(n))return;
-    if(subjAll[n]&&!INVIG_NINE.includes(subjAll[n])){extrasSkipped.push({name:n,subj:subjAll[n]});return;}
+    if(subjAll[n]&&!INVIG_NINE.includes(subjAll[n])&&!invigHeadExempt(n)){extrasSkipped.push({name:n,subj:subjAll[n]});return;}
     if(!INVIG_CLS.includes(c))return;
     byCls[c].add(n);(byT[n]=byT[n]||new Set()).add(c);
     if(!subjOf[n])subjOf[n]=x.reason||"额外监考";
@@ -13722,6 +13772,95 @@ ACTIONS.termSwitchDo=async()=>{
   State.invigRound=1;State.invigStatFrom="";State.invigStatTo="";State.invigStatKind="";
   render();toast("已开启新学期："+name+"（测试期数据已清空，可重新排定）");
 };
+
+/* ================= v235 统计看板（方案A·数据统计组首屏） =================
+   一格一义、数字三级层级、手机端自适应；全部指标实时派生自现有数据，不新增存储。
+   口径锁定：在读学生为主数字（副标注在籍与离校/休学/退学）；不加考试人数；
+   课时与监考导出维持两个文件分开；进度提醒自动检测三条。 */
+function jwDashboard(){
+  const allStu=State.data.students||[];
+  const inStu=allStu.filter(s=>!s.status||String(s.status).trim()==="在读").length;
+  const outStu=allStu.length-inStu;
+  const wl=(typeof workloadStatsOf==="function"&&typeof workloadRows==="function")?workloadStatsOf(workloadRows()):{n:0,sum:0,j:0,gaokao:0};
+  const recs=(State.data.invigilate||[]).filter(r=>typeof termIn!=="function"||termIn(r));
+  const statRows=(typeof invigStatRows==="function")?invigStatRows():[];
+  const sum=k=>statRows.reduce((a,r)=>a+(Number(r[k])||0),0);
+  const sumW=sum("weekly"),sumE=sum("exam"),sumJ=sum("jp"),sumAll=sum("total");
+  const weeklyRounds=new Set(recs.filter(r=>invigKindOf(r)===INVIG_KIND_WEEKLY).map(r=>r.round).filter(Boolean));
+  const examBatches=new Set(recs.filter(r=>invigKindOf(r)===INVIG_KIND_EXAM).map(r=>invigBatchOf(r)).filter(Boolean));
+  const cfgRounds=(typeof invigCfg==="function")?Math.max(1,Number(invigCfg().rounds)||7):0;
+  const maxWeeklyRound=Math.max(0,...[...weeklyRounds].map(x=>Number(x)||0));
+  const pendingRound=cfgRounds>maxWeeklyRound?(maxWeeklyRound+1):0;
+  const hasExams=(typeof examsSorted==="function")&&examsSorted().length>0;
+  const sealed=typeof termSealed==="function"?termSealed():false;
+  const pct=n=>sumAll?((n/sumAll)*100).toFixed(1):"0.0";
+  const card=(label,val,sub)=>`<div style="background:var(--muted);border-radius:10px;padding:13px 14px;min-width:0">
+    <div style="font-size:12px;color:var(--muted-foreground);margin-bottom:5px">${esc(label)}</div>
+    <div style="font-size:24px;font-weight:700;line-height:1.15;color:var(--primary)">${esc(val)}</div>
+    <div style="font-size:11px;color:var(--muted-foreground);margin-top:5px;line-height:1.4">${esc(sub||"")}</div></div>`;
+  const sec=(t,right)=>`<div style="display:flex;align-items:center;gap:8px;margin:16px 0 8px;font-size:13px;font-weight:600;color:var(--text2)">
+    <span style="width:7px;height:7px;border-radius:50%;background:var(--primary);flex:0 0 auto"></span>${t}
+    ${right?`<span style="margin-left:auto;font-size:11px;font-weight:400;color:var(--muted-foreground)">${right}</span>`:""}
+    <span style="flex:1;height:1px;background:var(--line);margin-left:4px"></span></div>`;
+  const grid=`display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px`;
+  const btn=(go,sub,txt)=>`<button class="btn sm" data-go="${go}" data-sub="${sub}">${txt}</button>`;
+  let alerts="";
+  if(pendingRound){
+    alerts+=`<div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:10px 14px;border-radius:8px;background:#fff7ed;border:1px solid #fed7aa;color:#9a3412;font-size:12.5px;margin-bottom:8px">
+      <span>第 ${pendingRound} 轮周练尚未排定并追加台账</span><span style="margin-left:auto">${btn("jw","invig","去排定 →")}</span></div>`;
+  }
+  if(!hasExams){
+    alerts+=`<div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:10px 14px;border-radius:8px;background:#fff7ed;border:1px solid #fed7aa;color:#9a3412;font-size:12.5px;margin-bottom:8px">
+      <span>当前尚无成绩数据，可先在「考试与成绩」导入</span><span style="margin-left:auto">${btn("jw","manage","去导入 →")}</span></div>`;
+  }
+  if(!pendingRound&&hasExams){
+    alerts+=`<div style="padding:10px 14px;border-radius:8px;background:var(--muted);font-size:12.5px;color:var(--text2);margin-bottom:8px">
+      ${examBatches.size} 场大考已入账，日语单堂 ${sumJ} 堂已单独计数${sealed?"；本学期已封存归档":""}。</div>`;
+  }
+  alerts+=`<div style="padding:8px 14px;border-radius:8px;background:var(--muted);font-size:11.5px;color:var(--muted-foreground)">
+    学期封存状态：${sealed?"已封存（只读）":"未封存（可继续编辑）"}，可在「设置 → 学期」操作。</div>`;
+  return `<div class="card">
+    <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+      <h3 style="margin:0">📊 统计看板</h3>
+      <span class="chip" style="background:#f1f5f9;color:#334155">${esc(typeof termNow==="function"?termNow():"")}</span>
+      <span class="chip" style="background:#dbeafe;color:#1d4ed8">实时派生 · 无需手动同步</span>
+    </div>
+    ${sec("人数与课时")}
+    <div style="${grid}">
+      ${card("在读学生",inStu,"在籍 "+allStu.length+"｜离校/休学/退学 "+outStu)}
+      ${card("教师人数",wl.n,"九大学科 "+wl.gaokao+" 人")}
+      ${card("周总课时",wl.sum,"含 G 明细与 H 综合实践")}
+      ${card("重点班标注",wl.j,"班·科组合")}
+    </div>
+    ${sec("监考统计",recs.length+" 条台账记录")}
+    <div style="${grid}">
+      ${card("台账总数",sumAll,"按人·轮·场去重后人次")}
+      ${card("周练",sumW,"已排定第 1~"+maxWeeklyRound+" 轮 · 一轮记 1 次")}
+      ${card("大考全整",sumE,examBatches.size+" 场大考 · 按场去重")}
+      ${card("日语单堂",sumJ,"日语考室单独计数 · 费用另算")}
+    </div>
+    ${sec("监考构成")}
+    <div style="display:flex;height:10px;border-radius:999px;overflow:hidden;background:var(--muted)">
+      <div style="width:${pct(sumW)}%;background:#2563eb" title="周练 ${sumW}"></div>
+      <div style="width:${pct(sumE)}%;background:#10b981" title="大考全整 ${sumE}"></div>
+      <div style="width:${pct(sumJ)}%;background:#f59e0b" title="日语单堂 ${sumJ}"></div>
+    </div>
+    <div style="display:flex;gap:16px;flex-wrap:wrap;margin-top:8px;font-size:11.5px;color:var(--muted-foreground)">
+      <span><i style="display:inline-block;width:9px;height:9px;border-radius:2px;background:#2563eb;margin-right:5px"></i>周练 ${sumW}（${pct(sumW)}%）</span>
+      <span><i style="display:inline-block;width:9px;height:9px;border-radius:2px;background:#10b981;margin-right:5px"></i>大考全整 ${sumE}（${pct(sumE)}%）</span>
+      <span><i style="display:inline-block;width:9px;height:9px;border-radius:2px;background:#f59e0b;margin-right:5px"></i>日语单堂 ${sumJ}（${pct(sumJ)}%）</span>
+    </div>
+    ${sec("进度提醒")}
+    ${alerts}
+    ${sec("导出与快捷入口")}
+    <div style="display:flex;gap:8px;flex-wrap:wrap">
+      ${btn("jw","workload","课时统计 → 导出 Excel")}
+      ${btn("jw","invigStat","监考总览 → 导出一表清")}
+      ${btn("jw","stu","学生名册与异动")}
+      ${btn("jw","dataio","数据导出与纠错")}
+    </div>
+  </div>`;
+}
 
 /* ==================== v79 一键生成汇报 PPT（浏览器内直接出，无AI） ==================== */
 /* 原则：所有数字 100% 来自 buildGradePack()（与页面显示同一套统计函数），本模块只做
