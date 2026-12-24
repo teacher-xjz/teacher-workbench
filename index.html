@@ -37,11 +37,17 @@ input,select,textarea{font-family:inherit;font-size:14px;color:var(--text)}
 #bluebody{background:#123D82;color:#fff;width:calc(min(1168px,100vw - 32px));margin:0 auto;border-radius:0 0 22px 22px;padding-bottom:14px}
 /* v142 滚动联动子栏目行：hero 滚过吸顶蓝卡后自动出现在导航条下方（绝对定位不挤压正文），回顶自动收起 */
 #dockSub{position:absolute;left:0;right:0;top:100%;background:#123D82;border-radius:0 0 22px 22px;padding:8px 16px 12px;display:none;z-index:48}
-#dockSub.show{display:flex;flex-wrap:wrap;gap:6px;overflow-x:auto;scrollbar-width:none}
+#dockSub.show{display:block;overflow-x:auto;scrollbar-width:none}
 #dockSub::-webkit-scrollbar{display:none}
+#dockSub .dockrow{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+/* v237：年级吸顶条两行——四区行 + 当前分区功能行，与正文顶部两级联动一致 */
+#dockSub .dockzones{padding-bottom:7px;margin-bottom:7px;border-bottom:1px solid rgba(255,255,255,.18)}
 #dockSub .dpill{flex:0 0 auto;padding:4px 13px;border-radius:999px;background:rgba(255,255,255,.14);color:rgba(255,255,255,.92);font-size:12.5px;cursor:pointer;white-space:nowrap;user-select:none}
 #dockSub .dpill:hover{background:rgba(255,255,255,.24)}
 #dockSub .dpill.active{background:#FAF6ED;color:#123D82;font-weight:600}
+#dockSub .dz{background:rgba(255,255,255,.08);color:rgba(255,255,255,.8)}
+#dockSub .dz:hover{background:rgba(255,255,255,.18)}
+#dockSub .dz.active{background:#FAF6ED;color:#123D82;font-weight:600}
 #nav .navbar{max-width:1200px;margin:0 auto;padding:0 10px;display:flex;align-items:center;gap:8px}
 #navInner{display:flex;gap:2px;overflow-x:auto;-webkit-overflow-scrolling:touch;scrollbar-width:none;min-width:0;flex:1}
 #gsq{width:200px;padding:6px 10px;border-radius:8px;border:1px solid #E7E1D2;background:#F5F1E4;color:#0f172a;font-size:13px;outline:none}
@@ -438,7 +444,7 @@ break;case"<bookViews":;case"<bookViews>":;case"</bookViews>":break;case"<workbo
 window.ensurePptx=()=>new Promise((res,rej)=>{if(window.PptxGenJS)return res();const s=document.createElement("script");s.src="pptxgen.bundle.js";s.onload=()=>window.PptxGenJS?res():rej(new Error("组件异常"));s.onerror=()=>rej(new Error("未找到 pptxgen.bundle.js（PPT 组件需与页面同目录）"));document.head.appendChild(s);});</script>
 <script>
 "use strict";
-window.APP_VERSION="v236";
+window.APP_VERSION="v237";
 "use strict";
 /* ================= 工具 ================= */
 /* 版本号：由 build.py 注入 window.APP_VERSION，显示在顶栏标题下方 */
@@ -719,12 +725,8 @@ function updateBrand(){
 function dockPillsFor(){
   const r=State.route;
   if(r==="bzr"&&typeof BZR_TABS!=="undefined")return BZR_TABS;
-  /* v236 方案C：滚动吸顶条与两级联动分区条一致，只显示当前分区功能 */
-  if(r==="jw"&&typeof JW_SECTIONS!=="undefined"){
-    const zk=(typeof jwZoneOf==="function")?jwZoneOf(State.sub.jw||"manage"):JW_SECTIONS[0].key;
-    const g=JW_SECTIONS.find(x=>x.key===zk);
-    if(g)return g.pages;
-  }
+  /* v237 方案二：滚动吸顶条显示「四区＋当前分区三级」两行，与正文顶部两级联动分区条一致 */
+  if(r==="jw"&&typeof JW_TABS_V235!=="undefined")return JW_TABS_V235;
   if(r==="jw"&&typeof JW_TABS!=="undefined")return JW_TABS;
   if(r==="jks"&&typeof JKS_TABS!=="undefined")return JKS_TABS;
   if(r==="gr"&&typeof GR_TABS!=="undefined")return GR_TABS;
@@ -747,7 +749,16 @@ function updateDockSub(){
   const key=State.route+":"+cur+":"+((typeof Sync!=="undefined"&&Sync.visitorRO&&Sync.visitorRO())?"ro":"")+((typeof visitorView==="function"&&visitorView())?"vv":"");
   if(key!==_dockKey){
     _dockKey=key;
-    el.innerHTML=pills.map(t=>`<div class="dpill${cur===t[0]?" active":""}" data-sub="${t[0]}">${t[1]}</div>`).join("");
+    /* v237：年级吸顶条两行——第一行四区（data-zone），第二行当前分区功能（data-sub） */
+    if(State.route==="jw"&&typeof JW_SECTIONS!=="undefined"&&typeof jwZoneOf==="function"){
+      const zk=jwZoneOf(cur),g=JW_SECTIONS.find(x=>x.key===zk)||JW_SECTIONS[0];
+      el.innerHTML=`<div class="dockrow dockzones">`+JW_SECTIONS.map(x=>
+        `<div class="dpill dz${x.key===zk?" active":""}" data-zone="${x.key}">${x.name}</div>`).join("")+
+        `</div><div class="dockrow dockitems">`+g.pages.map(t=>
+        `<div class="dpill${cur===t[0]?" active":""}" data-sub="${t[0]}">${t[1]}</div>`).join("")+`</div>`;
+    }else{
+      el.innerHTML=pills.map(t=>`<div class="dpill${cur===t[0]?" active":""}" data-sub="${t[0]}">${t[1]}</div>`).join("");
+    }
   }
   let show=false;
   try{
