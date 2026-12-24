@@ -12267,19 +12267,20 @@ function invigPlan(opts){
   const startRound=Math.max(1,Number(o.startRound)||1);
   const pool=new Set(src.roster),load=Object.assign({},o.baseLoad||{}),subjs={};
   pool.forEach(n=>{if(load[n]==null)load[n]=0;subjs[n]=src.subjOf[n]||"";});
-  const w=n=>invigWeight(src.ageOf[n]);
   const out=[],usedByRound=[];
   for(let r=startRound;r<startRound+rounds;r++){
     const used=new Set(),rows=[];
     INVIG_CLS.forEach(c=>{
       const head=src.headOf&&src.headOf[c];
-      /* v230 规则：班主任尽量守本班 → 科任尽量守自己所教的班 → 跨班补位；同级内按 累计/年龄权重 均衡 */
+      /* v230 规则（用户 12-24 定案）：①监考次数基本相同 → ②班主任尽量守本班 → ③本班科任优先于跨班 → ④年龄优先（年轻者略多）；
+         跨班补位仅在本班科任无人可选时兜底 */
+      const ageN=n=>Number(src.ageOf[n])||40;
       const mine=[...src.byCls[c]].filter(n=>pool.has(n)&&!used.has(n));
-      let pick=mine.slice().sort((a,b)=>((a===head?0:1)-(b===head?0:1))||(load[a]/w(a))-(load[b]/w(b))||natKey(a).localeCompare(natKey(b),"zh-CN"))[0];
-      let role=pick&&head&&pick===head?"班主任":"本班";
+      let pick=mine.slice().sort((a,b)=>(load[a]-load[b])||((a===head?0:1)-(b===head?0:1))||(ageN(a)-ageN(b))||natKey(a).localeCompare(natKey(b),"zh-CN"))[0];
+      let role=pick&&pick===head?"班主任":"本班";
       if(!pick){
         pick=[...pool].filter(n=>!used.has(n)&&!src.byCls[c].has(n))
-          .sort((a,b)=>(load[a]/w(a))-(load[b]/w(b))||natKey(a).localeCompare(natKey(b),"zh-CN"))[0];
+          .sort((a,b)=>(load[a]-load[b])||(ageN(a)-ageN(b))||natKey(a).localeCompare(natKey(b),"zh-CN"))[0];
         role="跨班";
       }
       if(!pick){rows.push({cls:c,teacher:"",age:"",subj:"",role:"缺"});return;}
