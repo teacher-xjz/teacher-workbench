@@ -426,7 +426,7 @@ break;case"<bookViews":;case"<bookViews>":;case"</bookViews>":break;case"<workbo
 window.ensurePptx=()=>new Promise((res,rej)=>{if(window.PptxGenJS)return res();const s=document.createElement("script");s.src="pptxgen.bundle.js";s.onload=()=>window.PptxGenJS?res():rej(new Error("组件异常"));s.onerror=()=>rej(new Error("未找到 pptxgen.bundle.js（PPT 组件需与页面同目录）"));document.head.appendChild(s);});</script>
 <script>
 "use strict";
-window.APP_VERSION="v233";
+window.APP_VERSION="v234";
 "use strict";
 /* ================= 工具 ================= */
 /* 版本号：由 build.py 注入 window.APP_VERSION，显示在顶栏标题下方 */
@@ -13126,13 +13126,13 @@ ACTIONS.invigExamManage=()=>{
   });
   const list=Object.values(grp).sort((a,b)=>String(b.date).localeCompare(String(a.date)));
   let body=`<div class="notice blue">按「考试名称|日期」一场一条；<b>删除整场不可恢复</b>（删除后教师卡监考次数同步减少）。名称或日期录错时：先删掉错的那场，再用正确的名称/日期重新入账。</div>
-    <table class="tb"><thead><tr><th>考试名称</th><th>日期</th><th>学期</th><th>人次</th><th>考室数</th><th>其中日语堂</th><th>操作</th></tr></thead><tbody>`;
+    <div style="max-width:100%;overflow-x:auto"><table class="tb" style="min-width:520px"><thead><tr><th>考试名称</th><th>日期</th><th>学期</th><th>人次</th><th>考室数</th><th>其中日语堂</th><th>操作</th></tr></thead><tbody>`;
   list.forEach(g=>{
     body+=`<tr><td>${esc(g.exam)}</td><td>${esc(g.date)}</td><td>${esc(g.term||"—")}</td>
       <td style="text-align:center">${g.n}</td><td style="text-align:center">${g.rooms.size}</td><td style="text-align:center">${g.jp||0}</td>
       <td><button class="btn sm" data-act="invigExamDelBatch" data-b="${escA(g.batch)}">🗑 删除该场</button></td></tr>`;
   });
-  body+=`</tbody></table>`;
+  body+=`</tbody></table></div>`;
   openModal("大考监考场次管理",body,`<button class="btn" data-act="closeModal">关闭</button>`);
 };
 ACTIONS.invigExamDelBatch=async(id,btn)=>{
