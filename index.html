@@ -10768,9 +10768,10 @@ function workloadNoteKind(name,note){
   if(/【缺课人】|【代课统计·请假人】/.test(t))kinds.add("请假");
   if(/【代课人】|【代课统计·代课人】/.test(t))kinds.add("代课");
   if(!kinds.size){
+    /* 代课信号优先：代本班/代N班/+N节/点名本行教师为代课人，均为强代课语义（即使同时提到他人外出演出） */
     if(n&&new RegExp("代课人[:：]\\s*"+n).test(t))kinds.add("代课");
-    if(/-\d+节|由各班?班主任代课|外出演出/.test(t))kinds.add("请假");
     if(/代本班|代\d+班|\+\d+节/.test(t))kinds.add("代课");
+    if(!kinds.size&&/-\d+节|由各班?班主任代课|外出演出/.test(t))kinds.add("请假");
   }
   if(!kinds.size)return "备注";
   if(kinds.size===2)return "请假+代课";
@@ -11263,7 +11264,7 @@ function workloadLedgerView(){
   const kpi=(lb,vl,sub,bg)=>`<div style="background:${bg||"var(--card2,#f8fafc)"};border-radius:9px;padding:8px 11px">
     <div style="font-size:11.5px;color:var(--muted,#64748b)">${lb}</div><div style="font-size:20px;font-weight:700;line-height:1.35;color:var(--primary,#2563eb)">${vl}</div>
     <div style="font-size:11px;color:var(--muted,#64748b)">${sub}</div></div>`;
-  const srcName=r=>r.src==="manual"?"手动登记":(r.src==="sub"?"代课统计":"缺代课");
+  const srcName=r=>r.src==="manual"?"手动登记":(r.src==="sub"?"代课统计":"缺代课表");
   const statusTag=r=>{const s=wlRecRange(r).status;
     const bg=s==="进行中"?"#fef3c7;color:#b45309":s==="未开始"?"#dbeafe;color:#1d4ed8":"#f1f5f9;color:#64748b";
     return `<span class="chip" style="background:${bg}">${s}</span>`;};
@@ -11300,7 +11301,7 @@ function workloadLedgerView(){
         ${[...new Set(recs.map(r=>String(r.type||r.reason||"").trim()).filter(Boolean))].map(t=>`<option value="${escA(t)}"${f.type===t?" selected":""}>${escA(t)}</option>`).join("")}
       </select>
       <select id="wlLgSrc" class="searchbox" style="width:auto"><option value="">全部来源</option>
-        ${[["manual","手动登记"],["leave","缺代课"],["sub","代课统计"]].map(([k,v])=>`<option value="${k}"${f.src===k?" selected":""}>${v}</option>`).join("")}
+        ${[["manual","手动登记"],["leave","缺代课表"],["sub","代课统计"]].map(([k,v])=>`<option value="${k}"${f.src===k?" selected":""}>${v}</option>`).join("")}
       </select>
       <input id="wlLgQ" class="searchbox" placeholder="搜索姓名 / 班级 / 科目 / 备注" value="${escA(f.q)}" style="min-width:190px">
       <span id="wlLgCnt" class="muted" style="font-size:12px;margin-left:auto">显示 ${list.length} / ${recs.length} 条</span>
@@ -11514,7 +11515,7 @@ function workloadLedgerExport(){
     const data=list.map(r=>{
       const inf=workloadLinkInfo(r,rows,teachers),rg=wlRecRange(r);
       return [rg.status,r.absent,String(r.type||r.reason||""),inf.cls||r.cls,inf.subj||r.subj||"",r.sub||"",
-        rg.start,rg.end,r.time||"",r.src==="manual"?"手动登记":(r.src==="sub"?"代课统计":"缺代课"),
+        rg.start,rg.end,r.time||"",r.src==="manual"?"手动登记":(r.src==="sub"?"代课统计":"缺代课表"),
         r.note||"",(inf.rowA>=0?"缺"+(inf.rowA+1):"—")+" / "+(inf.rowB>=0?"代"+(inf.rowB+1):"—")];
     });
     const ws=XLSX.utils.aoa_to_sheet([head,...data]);
@@ -11545,7 +11546,7 @@ function workloadLedgerCopy(){
     const inf=workloadLinkInfo(r,rows,teachers),rg=wlRecRange(r);
     return [rg.status,r.absent,String(r.type||r.reason||""),inf.cls||r.cls,inf.subj||r.subj||"",r.sub||"",
       rg.start?(rg.start+(rg.end&&rg.end!==rg.start?" ~ "+rg.end:"")):(r.time||""),
-      r.src==="manual"?"手动登记":(r.src==="sub"?"代课统计":"缺代课")].join("\t");
+      r.src==="manual"?"手动登记":(r.src==="sub"?"代课统计":"缺代课表")].join("\t");
   }));
   const txt=lines.join("\n");
   const done=()=>toast("已复制 "+list.length+" 条请假/代课记录，可直接粘贴到微信或 Excel");
