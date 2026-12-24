@@ -426,7 +426,7 @@ break;case"<bookViews":;case"<bookViews>":;case"</bookViews>":break;case"<workbo
 window.ensurePptx=()=>new Promise((res,rej)=>{if(window.PptxGenJS)return res();const s=document.createElement("script");s.src="pptxgen.bundle.js";s.onload=()=>window.PptxGenJS?res():rej(new Error("组件异常"));s.onerror=()=>rej(new Error("未找到 pptxgen.bundle.js（PPT 组件需与页面同目录）"));document.head.appendChild(s);});</script>
 <script>
 "use strict";
-window.APP_VERSION="v230";
+window.APP_VERSION="v231";
 "use strict";
 /* ================= 工具 ================= */
 /* 版本号：由 build.py 注入 window.APP_VERSION，显示在顶栏标题下方 */
@@ -12058,7 +12058,9 @@ function schedPrintCss(){
   return `<style>
   #printSheet{display:none}
   @media print{
-    #printSheet{display:block!important;width:100%!important;padding:0!important;margin:0!important;color:#000!important;background:#fff!important;font-family:SimSun,"宋体",serif!important;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+    /* v231 @page 边距归零：浏览器页眉（页面标题）与页脚（网址）绘制在页边距区，边距为 0 时不再出现；
+       版心留白改由 #printSheet 自身 padding 提供 */
+    #printSheet{display:block!important;width:100%!important;padding:9mm 8mm!important;margin:0!important;color:#000!important;background:#fff!important;font-family:SimSun,"宋体",serif!important;-webkit-print-color-adjust:exact;print-color-adjust:exact}
     #printSheet .pstitle{font-size:17pt;font-weight:700;text-align:center;letter-spacing:1px;margin:0 0 8px}
     #printSheet .psmeta{font-size:9pt;text-align:center;margin:0 0 6px}
     #printSheet table.ps{width:100%;border-collapse:collapse;table-layout:fixed;font-size:10pt;color:#000}
@@ -12071,7 +12073,7 @@ function schedPrintCss(){
     #printSheet table.ps td.pscell .pss{display:block;font-weight:600}
     #printSheet table.ps td.pscell .pst{display:block;font-size:9pt}
     #printSheet .psfoot{font-size:9pt;margin-top:6px;color:#333}
-    @page{size:A4 portrait;margin:10mm}
+    @page{size:A4 portrait;margin:0}
   }</style>`;
 }
 function schedPrintCellHtml(v){
@@ -12403,6 +12405,7 @@ function invigView(){
       <button class="btn" data-act="invigPrint" data-mode="round">🖨 打印本轮总表</button>
       <button class="btn" data-act="invigPrint" data-mode="teacher">🖨 个人任务单</button>
       <button class="btn" data-act="invigPrint" data-mode="sign">🖨 考室签到表</button>
+      <button class="btn" data-act="invigSubjTimesModal">⏱ 科目时间设置</button>
     </div>
     <div style="display:flex;gap:10px;flex-wrap:wrap;margin:12px 0">
       <div style="background:var(--muted);border-radius:8px;padding:8px 14px;min-width:130px"><div style="font-size:11.5px;color:var(--muted-foreground)">本班命中</div><div style="font-size:19px;font-weight:600">${st.selfRate}%</div><div style="font-size:11px;color:var(--muted-foreground)">${st.self}/${st.expected}</div></div>
@@ -12633,30 +12636,37 @@ function invigPrintHead(title,meta,cols){
   return h;
 }
 /* v229 轮次总表按手工模板《2025级周练安排》块版式渲染：
-   轮次标题（第1~4轮「周练第X轮」、第5轮起「第X轮」）+ 科目时段行×3（取自模板对应块）
-   +（第5轮起）班级/值守教师表头 + 21 行「班级|值守教师」左右双栏，样式对齐模板列宽与边框。 */
+   轮次标题（第1~4轮「周练第X轮」、第5轮起「第X轮」）+ 科目时段行×3
+   +（第5轮起）班级/值守教师表头 + 21 行「班级|值守教师」左右双栏。
+   v231 版式优化：统一 4 栏等宽网格（去掉模板中空的夹缝列），标题/轮次/科目/数据四级字号，
+   表头浅灰底，数据行固定行高，A4 一页排满；科目时段改读 invigSubjTimes()（可在「科目时间设置」里改）。 */
 function invigPrintRound(round){
   const cfg=invigCfg(),g=invigFinalPlan().rounds[round-1];if(!g)return "";
   const ds=typeof invigRoundDates==="function"?invigRoundDates():[];
   const CN=["一","二","三","四","五","六","七","八"];
   const blk=Math.min(Math.max(round,1),8);
-  const subj=(typeof INVIG_TPL_PRINT_SUBJ!=="undefined"&&INVIG_TPL_PRINT_SUBJ[blk-1])||[["",""],["",""],["",""]];
+  const ST=typeof invigSubjTimes==="function"?invigSubjTimes():[];
+  const subj=ST[blk-1]||[["",""],["",""],["",""]];
   const ttl=(typeof invigDateLabel==="function"&&ds[round-1])
     ?((round<=4?"周练第":"第")+(CN[round-1]||round)+"轮  "+invigDateLabel(ds[round-1]))
     :((cfg.exam||"周练")+"第"+round+"轮");
   const rows=g.rows.slice(0,21);
-  const css=`<style>#printSheet table.iptpl td,#printSheet table.iptpl th{border:0.6px solid #000;padding:3px 4px;text-align:center;vertical-align:middle;font-size:10pt;color:#000;word-break:break-all}
-#printSheet table.iptpl .ipgap{border:none;background:none}
-#printSheet table.iptpl td.iptitle{font-weight:700;font-size:12pt;padding:6px 4px}
-#printSheet table.iptpl th{font-weight:700;background:#fff}</style>`;
-  let h=css+`<div class="pstitle">高2025级周练值守安排表</div>`;
-  h+=`<table class="ps iptpl"><colgroup><col style="width:14%"><col style="width:30%"><col style="width:8%"><col style="width:14%"><col style="width:30%"></colgroup><tbody>`;
-  h+=`<tr><td class="iptitle" colspan="5">${esc(ttl)}</td></tr>`;
-  subj.forEach(pr=>{h+=`<tr><td colspan="2">${esc(pr[0]||"")}</td><td class="ipgap"></td><td colspan="2">${esc(pr[1]||"")}</td></tr>`;});
-  if(round>=5)h+=`<tr><th>班级</th><th>值守教师</th><th class="ipgap"></th><th>班级</th><th>值守教师</th></tr>`;
+  const css=`<style>#printSheet table.iptpl{border-collapse:collapse;table-layout:fixed;margin-top:2mm}
+#printSheet table.iptpl td,#printSheet table.iptpl th{border:0.8px solid #000;padding:4px 5px;text-align:center;vertical-align:middle;font-size:10.5pt;color:#000;word-break:break-all}
+#printSheet table.iptpl td.iptitle{font-weight:700;font-size:13pt;padding:8px 4px}
+#printSheet table.iptpl td.ipsesub{font-size:10.5pt;padding:6px 4px}
+#printSheet table.iptpl th.iphead{font-weight:700;background:#eee}
+#printSheet table.iptpl td.iprow{height:25px}
+#printSheet .ipttl2{font-size:15pt;font-weight:700;text-align:center;margin:0 0 2mm;letter-spacing:2px}
+</style>`;
+  let h=css+`<div class="ipttl2">高2025级周练值守安排表</div>`;
+  h+=`<table class="ps iptpl"><colgroup><col style="width:11%"><col style="width:39%"><col style="width:11%"><col style="width:39%"></colgroup><tbody>`;
+  h+=`<tr><td class="iptitle" colspan="4">${esc(ttl)}</td></tr>`;
+  subj.forEach(pr=>{h+=`<tr><td class="ipsesub" colspan="2">${esc(pr[0]||"")}</td><td class="ipsesub" colspan="2">${esc(pr[1]||"")}</td></tr>`;});
+  if(round>=5)h+=`<tr><th class="iphead">班级</th><th class="iphead">值守教师</th><th class="iphead">班级</th><th class="iphead">值守教师</th></tr>`;
   for(let i=0;i<21;i++){
     const r=rows[i],cls=((r&&r.cls!=null?String(r.cls):String(i+1)).replace(/班$/,""))+"班",t=(r&&r.teacher)||"";
-    h+=`<tr><td>${esc(cls)}</td><td>${esc(t)}</td><td class="ipgap"></td><td>${esc(cls)}</td><td>${esc(t)}</td></tr>`;
+    h+=`<tr><td class="iprow">${esc(cls)}</td><td class="iprow">${esc(t)}</td><td class="iprow">${esc(cls)}</td><td class="iprow">${esc(t)}</td></tr>`;
   }
   h+=`</tbody></table>`;
   return h;
@@ -12684,7 +12694,7 @@ function invigPrintSign(round){
 ACTIONS.invigPrint=(id,btn)=>{
   const mode=btn.dataset.mode||"round",r=Number(State.invigRound)||1,cfg=invigCfg();
   if(mode==="teacher"){
-    const css=schedPrintCss().replace("@page{size:A4 portrait;margin:10mm}","@page{size:A4 landscape;margin:8mm}");
+    const css=schedPrintCss().replace("@page{size:A4 portrait;margin:0}","@page{size:A4 landscape;margin:0}");
     const box=document.createElement("div");box.id="printSheet";box.innerHTML=css+invigPrintTeacher();
     document.body.appendChild(box);
     const done=()=>{if(box)box.innerHTML="";window.onafterprint=null;};window.onafterprint=done;setTimeout(()=>window.print(),60);
@@ -12859,6 +12869,52 @@ const INVIG_TPL_PRINT_SUBJ=[
   /* 第8轮块（S28）*/
   [["语文:18:50-19:40","英语:18:50-19:40"],["数学:19:50-20:40","化学/政治:19:50-20:40"],["物理/历史:20:50-21:40","生物/地理:20:50-21:40"]]
 ];
+
+/* ===== v231 科目考试时间自定义（打印总表用） =====
+   覆盖值存 meta.invigSubjTimes：8 块 × 3 行 × [左,右]；某格留空/未填＝回退模板默认（INVIG_TPL_PRINT_SUBJ）。
+   仅影响「🖨 打印本轮总表」；「导出周练值守表（模板格式）」沿用手工 xlsx 模板固定文字。 */
+function invigSubjTimes(){
+  const DEF=(typeof INVIG_TPL_PRINT_SUBJ!=="undefined")?INVIG_TPL_PRINT_SUBJ:[];
+  const o=metaGet("invigSubjTimes",null);
+  const cell=(v,d)=>(v!=null&&String(v).trim()!=="")?String(v).trim():d;
+  return DEF.map((b,i)=>{
+    const ob=(Array.isArray(o)&&o[i])||[];
+    return b.map((p,j)=>{
+      const x=Array.isArray(ob[j])?ob[j]:[];
+      return [cell(x[0],p[0]||""),cell(x[1],p[1]||"")];
+    });
+  });
+}
+ACTIONS.invigSubjTimesModal=()=>{
+  const cur=invigSubjTimes(),CN=["一","二","三","四","五","六","七","八"];
+  let body=`<div class="notice blue">每轮 <b>3 行 × 左右两栏</b>，与打印总表逐格对应；<b>留空＝恢复该格默认</b>（默认取自手工模板《2025级周练安排》）。改动只作用于「🖨 打印本轮总表」；「导出周练值守表（模板格式）」仍是模板固定文字，如需同步请在 Excel 里手动改。</div>`;
+  cur.forEach((b,i)=>{
+    body+=`<div style="margin:10px 0 4px;font-weight:600">第${CN[i]||i+1}轮</div>`;
+    b.forEach((p,j)=>{
+      body+=`<div class="frow" style="gap:8px;margin-bottom:6px">
+        <input class="ivt" data-i="${i}" data-j="${j}" data-k="0" value="${escA(p[0]||"")}" placeholder="左栏（如 语文:18:50-19:40）" style="flex:1;min-width:200px">
+        <input class="ivt" data-i="${i}" data-j="${j}" data-k="1" value="${escA(p[1]||"")}" placeholder="右栏（如 英语:18:50-19:40）" style="flex:1;min-width:200px">
+      </div>`;
+    });
+  });
+  openModal("科目考试时间设置",body,
+    `<button class="btn" data-act="closeModal">取消</button><button class="btn" id="ivtReset">↺ 恢复全部默认</button><button class="btn primary" id="ivtSave">💾 保存</button>`);
+  $("#ivtReset").onclick=async()=>{
+    await saveMeta("invigSubjTimes",[]);
+    toast("已恢复全部默认时间");closeModal();renderKeep();
+  };
+  $("#ivtSave").onclick=async()=>{
+    const arr=[];
+    document.querySelectorAll("input.ivt").forEach(el=>{
+      const i=+el.dataset.i,j=+el.dataset.j,k=+el.dataset.k;
+      while(arr.length<=i)arr.push([]);
+      while(arr[i].length<=j)arr[i].push([]);
+      arr[i][j][k]=el.value;
+    });
+    await saveMeta("invigSubjTimes",arr);
+    toast("科目考试时间已保存并同步，下次打印即生效");closeModal();renderKeep();
+  };
+};
 
 /* ================= v219 统一监考台账统计与期末一表清 =================
    口径：周练一轮记 1 次，大型考试一场记 1 次；按 (教师, kind, batch) 去重。
