@@ -48,8 +48,21 @@ input,select,textarea{font-family:inherit;font-size:14px;color:var(--text)}
 #dockSub .dz{background:rgba(255,255,255,.08);color:rgba(255,255,255,.8)}
 #dockSub .dz:hover{background:rgba(255,255,255,.18)}
 #dockSub .dz.active{background:#FAF6ED;color:#123D82;font-weight:600}
+#dockSub .dpill.off{background:rgba(255,255,255,.05);color:rgba(255,255,255,.42);border:1px dashed rgba(255,255,255,.25);cursor:not-allowed}
+#dockSub .dpill.off:hover{background:rgba(255,255,255,.05)}
 #nav .navbar{max-width:1200px;margin:0 auto;padding:0 10px;display:flex;align-items:center;gap:8px}
 #navInner{display:flex;gap:2px;overflow-x:auto;-webkit-overflow-scrolling:touch;scrollbar-width:none;min-width:0;flex:1}
+/* v238 内容域导航：域行（蓝条内）+ 条目行（正文顶部） */
+#nav .tab.domtab{font-weight:600;letter-spacing:.02em}
+#nav .tab.domtab .dnmiss{display:inline-block;margin-left:4px;padding:0 5px;border-radius:99px;background:rgba(255,255,255,.2);font-size:11px;font-weight:400;line-height:16px;vertical-align:1px}
+#nav .tab.domtab.active .dnmiss{background:rgba(18,61,130,.16)}
+#domItems{max-width:1200px;margin:0 auto;padding:0 10px;display:flex;flex-wrap:wrap;gap:4px;align-items:center;min-height:0}
+#domItems:not(:empty){padding-top:10px;padding-bottom:10px}
+.domitem{padding:4px 12px;border-radius:8px;background:transparent;border:1px solid transparent;color:var(--text2);cursor:pointer;font-size:13px;white-space:nowrap;user-select:none}
+.domitem:hover{background:var(--primary-light,#eff6ff);color:var(--primary,#2563eb)}
+.domitem.active{background:var(--primary-light,#eff6ff);color:var(--primary,#2563eb);font-weight:600}
+.domitem.off{color:#a8b0bd;border:1px dashed #d5dbe4;cursor:not-allowed;background:transparent}
+.domitem.off:hover{background:transparent;color:#a8b0bd}
 #gsq{width:200px;padding:6px 10px;border-radius:8px;border:1px solid #E7E1D2;background:#F5F1E4;color:#0f172a;font-size:13px;outline:none}
 #gsq::placeholder{color:#94a3b8}
 #gsq:focus{background:#fff;border-color:#85B7EB}
@@ -91,6 +104,12 @@ input,select,textarea{font-family:inherit;font-size:14px;color:var(--text)}
 .subtabs.jwzonebar .jwitems .stab{padding:4px 11px;border-radius:6px;background:transparent;border:1px solid transparent;color:var(--text2);font-size:13px}
 .subtabs.jwzonebar .jwitems .stab:hover{background:var(--primary-light);color:var(--primary)}
 .subtabs.jwzonebar .jwitems .stab.active{background:var(--primary-light);color:var(--primary);border-color:transparent;font-weight:600}
+/* v238 内容域导航：导航按「工作内容」组织后，页面自带的页签行全部隐藏 ——
+   ① 普通页签（班主任/教科室/个人/设置）：功能已在六域条目行中，重复显示纯冗余
+   ② 年级四区条 jwzonebar：其 17 个入口已全部被六域覆盖（事务安排→考务域、
+      信息查阅→人员域、成绩分析→成绩域、数据统计→数据域），整条隐藏
+   —— 这一条直接根治了「导航四层、占屏」的旧问题。 */
+body.domnav .subtabs{display:none}
 .grouptabs{display:flex;gap:4px;overflow-x:auto;padding:2px 0 0;flex-wrap:wrap;scrollbar-width:none}
 .grouptabs::-webkit-scrollbar{display:none}
 .grouptabs .gtab{flex:0 0 auto;padding:8px 16px;border-radius:10px 10px 0 0;color:var(--text2);cursor:pointer;font-size:14px;font-weight:600;user-select:none;border-bottom:2px solid transparent;white-space:nowrap}
@@ -427,6 +446,7 @@ canvas.chart{width:100%;display:block}
 <div id="bluebody">
   <div id="heroHost"></div>
 </div>
+<div id="domItems"></div>
 <div id="main"><div class="empty" id="bootLoading"><div class="big">⏳</div>正在加载工作台…<br><span class="muted">数据加载后此提示自动消失</span></div></div>
 <div id="modalMask"><div id="modalBox"></div></div>
 <div id="toast"></div>
@@ -444,7 +464,7 @@ break;case"<bookViews":;case"<bookViews>":;case"</bookViews>":break;case"<workbo
 window.ensurePptx=()=>new Promise((res,rej)=>{if(window.PptxGenJS)return res();const s=document.createElement("script");s.src="pptxgen.bundle.js";s.onload=()=>window.PptxGenJS?res():rej(new Error("组件异常"));s.onerror=()=>rej(new Error("未找到 pptxgen.bundle.js（PPT 组件需与页面同目录）"));document.head.appendChild(s);});</script>
 <script>
 "use strict";
-window.APP_VERSION="v237";
+window.APP_VERSION="v238";
 "use strict";
 /* ================= 工具 ================= */
 /* 版本号：由 build.py 注入 window.APP_VERSION，显示在顶栏标题下方 */
@@ -676,30 +696,129 @@ function visitorView(){return typeof Sync!=="undefined"&&Sync.visitorRO&&Sync.vi
 const VISITOR_HIDE_ROUTES=["bzr","jks","gr"];
 /* 访客模式动作白名单：只放行"只读浏览+同步状态"类操作，其余（导入/导出/编辑/备份恢复/退出访客）一律拦截 */
 const VISITOR_OK_ACTS=new Set(["closeModal","ghConnect","ghDisconnect","syncCheckNow","ghTogglePwd","ghNetDiag","ghBackupPanel","ghRefreshSizes","stuDetail","profPrint","profPick","profAllScope","copyClsTable","cmpClsAll","cmpClsToggle"]);
+/* v238：访客可见性判定（按数据通道，不按路由）——见 nav_domains.js
+   旧逻辑按路由整块封锁（bzr/jks/gr 全封），六域导航跨路由组织后不再适用：
+   例如「班级成绩分析」在 bzr 路由，但其数据来自成绩通道，访客本该能看到。 */
+function visitorItemOK(it){
+  if(typeof itemVisible!=="function")return true;
+  return itemVisible(it);
+}
+function visitorItemMissing(it){
+  if(typeof itemMissing!=="function")return [];
+  return itemMissing(it);
+}
 function go(route,sub){
   /* v80：全局统计口径收口到「设置→成绩统计口径」，旧深链 jw/lines 自动改道 */
   if(route==="jw"&&sub==="lines"){route="set";sub="lines";}
   /* v111 导航精简改道：移除页签的旧深链自动跳到替代页面（功能零损失） */
   if(route==="jw"&&sub==="students"){route="bzr";sub="profile";} /* 学生查询 → 学生档案（查人统一入口） */
   if(route==="bzr"&&sub==="students"){sub="profile";}            /* 只读名册 → 学生档案 */
-  /* v117 访客模式：教科室/个人整块封锁；v118 班主任放行「学生档案」单页（领导查学生刚需），其余页签强制归位档案 */
-  if(visitorView()){
-    if(route==="bzr"){sub="profile";}
-    else if(VISITOR_HIDE_ROUTES.includes(route)){route="jw";sub="overview";toast("访客模式：仅可浏览 首页 / 年级 / 学生档案");}
+  /* v117 访客模式：教科室/个人整块封锁；v118 班主任放行「学生档案」单页（领导查学生刚需），其余页签强制归位档案
+     v238：改为按【数据通道】判定可见性——路由不再整块封锁，改为按条目依赖的云端文件逐条放行。
+       ① 条目依赖的通道全在访客白名单 → 正常进入
+       ② 依赖的通道有缺失 → 落到同域第一个可见条目，并提示缺哪个文件
+       ③ 整条路由都无可见条目（课务/教研/个人） → 归位到首页并提示
+     身份路由（home/jw/bzr/jks/gr/set）本身不动，页面逻辑零影响。 */
+  if(visitorView()&&typeof DOMAINS!=="undefined"){
+    const it=findDomainItem(route,sub);
+    if(it){
+      if(visitorItemOK(it)){/* 可见，正常进入 */}
+      else{
+        const miss=visitorItemMissing(it);
+        const alt=firstVisibleIn(route);
+        if(alt){route=alt[1];sub=alt[2];toast("访客模式：「"+it[0]+"」依赖 "+(miss.join("、")||"权限外数据")+"，该文件不下载到访客设备");}
+        else{route="home";sub="";toast("访客模式：不含该类数据（整域文件不下载到访客设备）");}
+      }
+    }else if(VISITOR_HIDE_ROUTES.includes(route)){
+      /* 该路由下没有登记任何条目 → 保守按旧规则封锁 */
+      route="home";sub="";toast("访客模式：不含该类数据");
+    }
   }
   if(route==="set"&&Lock.has()&&!Lock.unlocked()){Lock.prompt();return;}
   State.route=route;if(sub)State.sub[route]=sub;render();
 }
+/* v238 辅助：在指定路由下找第一个访客可见的条目 */
+function firstVisibleIn(route){
+  if(typeof DOMAINS==="undefined")return null;
+  for(const d of DOMAINS){
+    for(const it of d.items){
+      if(it[1]===route&&visitorItemOK(it))return it;
+    }
+  }
+  return null;
+}
+/* v238 辅助：找 (route,sub) 对应的域条目 */
+function findDomainItem(route,sub){
+  if(typeof DOMAINS==="undefined")return null;
+  for(const d of DOMAINS){
+    for(const it of d.items){
+      if(it[1]===route&&it[2]===(sub||""))return it;
+    }
+  }
+  return null;
+}
 function goSub(sub){State.sub[State.route]=sub;render();}
-function render(keepScroll){
+/* ================= v238 内容域导航渲染 =================
+   域行（六个工作内容域）常驻蓝条 #navInner；条目行（当前域内的功能）渲染在正文顶部 #domItems。
+   身份降为「视角」——保留右上角下拉切换，不再是主导航。 */
+function renderDomainNav(){
   const nav=$("#navInner");
-  nav.innerHTML=NAVS.filter(n=>!visitorView()||!VISITOR_HIDE_ROUTES.includes(n.id)).map(n=>`<div class="tab${State.route===n.id?" active":""}" data-go="${n.id}"><span class="icon">${ico(n.icon)}</span>${n.label}</div>`).join("");
+  if(!nav)return;
+  if(typeof DOMAINS==="undefined"){
+    /* 兜底：目录模块缺失时退回旧身份页签 */
+    nav.innerHTML=NAVS.filter(n=>!visitorView()||!VISITOR_HIDE_ROUTES.includes(n.id)).map(n=>`<div class="tab${State.route===n.id?" active":""}" data-go="${n.id}"><span class="icon">${ico(n.icon)}</span>${n.label}</div>`).join("");
+    return;
+  }
+  const doms=visibleDomains();
+  const cur=currentDomain();
+  const curKey=(cur&&doms.some(d=>d.key===cur.key))?cur.key:(doms[0]?doms[0].key:"");
+  nav.innerHTML=doms.map(d=>{
+    const act=d.key===curKey?" active":"";
+    return `<div class="tab domtab${act}" data-dom="${d.key}">${d.name}</div>`;
+  }).join("");
+  /* 记忆每域上次打开的功能页 */
+  try{
+    const ls=localStorage.getItem("domLast");
+    const map=ls?JSON.parse(ls):{};
+    if(cur)map[cur.key]=State.route+"|"+(State.sub[State.route]||"");
+    localStorage.setItem("domLast",JSON.stringify(map));
+  }catch(e){}
+}
+function renderDomainItems(){
+  const box=$("#domItems");
+  if(!box)return;
+  if(typeof DOMAINS==="undefined"){box.innerHTML="";return;}
+  const cur=currentDomain();
+  if(!cur){box.innerHTML="";return;}
+  const doms=visibleDomains();
+  const d=doms.find(x=>x.key===cur.key);
+  if(!d){box.innerHTML="";return;}
+  /* 首页是总览入口，不属于任何工作内容域 → 不显示条目行 */
+  if(cur.key==="other"&&State.route==="home"){box.innerHTML="";return;}
+  const r=State.route,s=State.sub[State.route]||"";
+  /* v238：渲染该域的全部条目（可见的正常样式，缺依赖的置灰说明） */
+  const list=(d.all&&d.all.length)?d.all:d.items;
+  box.innerHTML=list.map(it=>{
+    const act=(it[1]===r&&it[2]===s)?" active":"";
+    const ok=visitorItemOK(it);
+    if(ok)return `<div class="domitem${act}" data-domgo="${it[1]}|${it[2]}">${it[0]}</div>`;
+    /* 访客下不可用：置灰 + 虚线，点击说明缺哪个文件 */
+    const miss=visitorItemMissing(it).join("、");
+    return `<div class="domitem off" data-dommiss="${miss}">${it[0]}</div>`;
+  }).join("");
+}
+function render(keepScroll){
+  renderDomainNav();
   const v=App.routes[State.route];
   /* v139：hero 问候条渲染进蓝卡 #heroHost，页面正文渲染进 #main，二者分离 */
   $("#heroHost").innerHTML=(typeof heroBar==="function"?heroBar():"");
+  /* v238：内容域条目行（当前域内的功能入口）渲染在正文顶部 */
+  renderDomainItems();
   $("#main").innerHTML=((typeof Grad!=="undefined"&&State.gradView)?Grad.banner():"")+(v?v():"");
   /* v186 宽屏自适应门控：仅首页路由加 body.home3（三列网格+容器放宽），其他页面布局零影响 */
   document.body.classList.toggle("home3",State.route==="home");
+  /* v238：内容域导航启用标记（用于隐藏页面自带的重复页签行） */
+  document.body.classList.toggle("domnav",typeof DOMAINS!=="undefined");
   const av=v&&v.after?v.after:null;
   window._lastAfter=av||null;
   if(av){try{av();}catch(e){console.error(e);toast("图表渲染异常："+e.message);}}
@@ -783,6 +902,31 @@ function renderKeep(){
 }
 document.addEventListener("click",e=>{
   const g=e.target.closest("[data-go]");if(g){go(g.dataset.go,g.dataset.sub);return;}
+  /* v238：内容域条目行点击（data-domgo="路由|子页签"） */
+  const dg=e.target.closest("[data-domgo]");
+  if(dg){const p=dg.dataset.domgo.split("|");go(p[0],p[1]||"");return;}
+  /* v238：访客下置灰条目 → 说明缺失的文件，不跳空白页 */
+  const dm=e.target.closest("[data-dommiss]");
+  if(dm){toast("访客模式：该项依赖 "+(dm.dataset.dommiss||"权限外数据")+"，该文件不下载到访客设备");return;}
+  /* v238：域行点击 → 跳到该域上次打开的功能（记忆在 localStorage） */
+  const dd=e.target.closest("[data-dom]");
+  if(dd){
+    const key=dd.dataset.dom;
+    let target=null;
+    try{
+      const map=JSON.parse(localStorage.getItem("domLast")||"{}");
+      const v=map[key];
+      if(v){const p=String(v).split("|");if(findDomainItem(p[0],p[1]))target=p;}
+    }catch(err){}
+    if(!target){
+      const dom=DOMAINS.find(x=>x.key===key);
+      const it=dom&&dom.items.find(x=>visitorItemOK(x));
+      if(it)target=[it[1],it[2]];
+    }
+    if(target)go(target[0],target[1]||"");
+    else toast("访客模式：不含该域数据");
+    return;
+  }
   const gt=e.target.closest("[data-gtab]");if(gt){
     /* v105：分组页签通用化——教务(JW_GROUPS)与班主任(BZR_GROUPS)共用一套 grouptabs 交互 */
     const GMAP={jw:(typeof JW_GROUPS!=="undefined"?JW_GROUPS:[]),bzr:(typeof BZR_GROUPS!=="undefined"?BZR_GROUPS:[])};
@@ -1473,6 +1617,147 @@ const TEACHER_SEED=[
  ["20","语文","谭柳秀"],["20","数学","杜欣荣"],["20","外语","刘馨雅"],["20","物理","黄鹰"],["20","政治","张丽"],["20","历史","丁映"],["20","地理","刘光辉"],
  ["21","语文","张徳民"],["21","数学","夏捷"],["21","外语","谢仁红"],["21","物理","黄鹰"],["21","政治","张丽"],["21","历史","郎巧玲"],["21","地理","刘光辉"],
 ];
+
+"use strict";
+/* ================= v238 内容域导航目录 =================
+   目标：导航按「工作内容」组织，而不是按「身份」组织。
+   本模块只做三件事：
+     ① 声明六个内容域及域内条目，每个条目标注它依赖的云端数据通道（ch）
+     ② 提供访客可见性判定：条目依赖的通道是否全部在访客白名单内
+     ③ 提供渲染用的过滤结果（域/条目），供 core.js 导航层调用
+   —— 页面逻辑与路由一律不动，本模块只影响导航呈现。 */
+
+/* ===== 云端通道标识（与 sync.js 的 CH[].key 对应）=====
+   cfg=配置.json  jd=年级.json  ex=成绩数据.json
+   cls=班级.json  jks=教科室.json  gr=个人.json  comm=家校沟通.json */
+const CH_FILE={cfg:"配置.json",jd:"年级.json",ex:"成绩数据.json",cls:"班级.json",jks:"教科室.json",gr:"个人.json",comm:"家校沟通.json"};
+
+/* ===== 六个内容域 =====
+   items 每项：[显示名, 路由, 子页签, 依赖通道数组]
+   依赖通道用于访客可见性：依赖的通道只要有一个不在访客白名单，该条目对访客不可见。 */
+const DOMAINS=[
+  {key:"exam",name:"考务",items:[
+    ["考试日程","jw","plan",["jd"]],
+    ["应考名单","jw","elist",["jd"]],
+    ["考场编排","jw","arrange",["jd"]],
+    ["周练监考","jw","invig",["jd"]],
+    ["监考总览","jw","invigStat",["jd"]],
+  ]},
+  {key:"score",name:"成绩",items:[
+    ["考试与成绩","jw","manage",["ex","jd"]],
+    ["年级总览","jw","overview",["ex","jd"]],
+    ["班级对比","jw","classes",["ex","jd"]],
+    ["单科分析","jw","subject",["ex","jd"]],
+    ["教师对比","jw","teachers",["ex","jd"]],
+    ["重点关注","jw","focus",["ex","jd"]],
+    ["班级成绩分析","bzr","score",["ex","jd"]],
+    ["分析报告","bzr","report",["ex","jd"]],
+    ["教学成果","jks","ach",["jks"]],
+  ]},
+  {key:"people",name:"人员",items:[
+    ["教师档案","jw","tprofile",["jd"]],
+    ["教师任课","jw","tmap",["jd"]],
+    ["学生追踪","jw","stu",["jd"]],
+    ["学生档案","bzr","profile",["jd"]],
+    ["沟通记录","bzr","comm",["comm"]],
+    ["班委与值日","bzr","duties",["cls"]],
+  ]},
+  {key:"lesson",name:"课务",items:[
+    ["班级课表","bzr","sched",["cls"]],
+    ["个人课表","gr","mysched",["cls"]],
+    ["AI 备课","gr","bei",["gr"]],
+    ["教研活动","jks","jy",["jks"]],
+  ]},
+  {key:"research",name:"教研",items:[
+    ["课题台账","jks","projects",["jks"]],
+    ["我的课题","jks","myproj",["jks"]],
+    ["申报雷达","jks","radar",["jks"]],
+    ["文稿任务看板","jks","docs",["jks"]],
+    ["文稿归档","jks","archive",["jks"]],
+    ["文件归类","jks","files",["jks"]],
+  ]},
+  {key:"data",name:"数据",items:[
+    ["统计看板","jw","dashboard",["jd","ex"]],
+    ["课时统计","jw","workload",["jd"]],
+    ["数据导出与纠错","jw","dataio",["jd","ex"]],
+  ]},
+];
+/* 域内条目按需追加的特殊入口（首页等不属于任何域的功能，从设置/首页进入） */
+const DOMAIN_EXTRA=[
+  {key:"home",name:"首页",items:[["首页总览","home","",[]]]},
+];
+
+/* ===== 访客可见性判定 ===== */
+/* 访客白名单通道：与 sync.js VISITOR_KEYS 保持一致（cfg/jd/ex） */
+const VISITOR_CH=["cfg","jd","ex"];
+function visitorChannels(){
+  /* 以 sync.js 的实际白名单为准，避免两处定义漂移 */
+  try{if(typeof Sync!=="undefined"&&Sync.CH&&Sync.VISITOR_KEYS)return Sync.VISITOR_KEYS;}
+  catch(e){}
+  return VISITOR_CH;
+}
+/* 未登记到任何域的路由（如运行时动态注册的插件模块、设置页）——
+   统一收进「其他」域，保证插件机制不因导航重组而丢失入口。
+   首页也归入此域（首页是总览入口，不属于任何单一工作内容域）。 */
+function otherRouteItems(){
+  if(typeof NAVS==="undefined")return [];
+  const known=new Set();
+  DOMAINS.forEach(d=>d.items.forEach(it=>known.add(it[1])));
+  const out=[];
+  NAVS.forEach(n=>{
+    if(known.has(n.id))return;
+    if(visitorView()&&VISITOR_HIDE_ROUTES.includes(n.id))return; /* 访客下按旧规则隐藏 */
+    out.push([n.label,n.id,"",[]]);
+  });
+  return out;
+}
+/* 条目对当前用户是否可见。非访客 → 一律可见 */
+function itemVisible(it){
+  if(typeof visitorView!=="function"||!visitorView())return true;
+  const allow=visitorChannels();
+  const need=it[3]||[];
+  return need.every(c=>allow.includes(c));
+}
+/* 条目缺失的通道（访客下不可见时，给出原因） */
+function itemMissing(it){
+  if(typeof visitorView!=="function"||!visitorView())return [];
+  const allow=visitorChannels();
+  return (it[3]||[]).filter(c=>!allow.includes(c)).map(c=>CH_FILE[c]||c);
+}
+/* 过滤后的域列表：
+   - 域级：整域条目全部不可见 → 该域不显示（按决策：只显示有数据的域）
+   - 域内：条目保留全部（可见的正常渲染，缺依赖的置灰并说明缺哪个文件）
+   —— 「置灰可见」比「直接隐藏」更透明：访客知道功能存在，也知道为什么点不动。 */
+function visibleDomains(){
+  const all=DOMAINS.map(d=>{
+    const items=d.items.filter(itemVisible);
+    return {key:d.key,name:d.name,items:items,total:d.items.length,hidden:d.items.length-items.length,all:d.items};
+  }).filter(d=>d.items.length>0);
+  /* 「其他」域：未登记到六域的路由（动态插件模块 / 设置页） */
+  const other=otherRouteItems();
+  if(other.length)all.push({key:"other",name:"其他",items:other,total:other.length,hidden:0,all:other});
+  return all;
+}
+/* 某个 (路由,子页签) 属于哪个域（只认六个内容域；首页/设置等归「其他」域） */
+function domainOf(route,sub){
+  for(const d of DOMAINS){
+    for(const it of d.items){
+      if(it[1]===route&&(!sub||it[2]===sub||!it[2]))return d;
+    }
+  }
+  return null;
+}
+/* 当前路由/子页签对应的域（子页签为空时取该路由第一个条目） */
+function currentDomain(){
+  const r=State.route,s=(State.sub&&State.sub[r])||"";
+  let d=domainOf(r,s);
+  if(d)return d;
+  /* v238：首页/设置/动态插件等未登记到六域的路由一律归入「其他」域
+     （DOMAIN_EXTRA 只是历史常量，不再作为导航域使用） */
+  const oth=otherRouteItems().find(it=>it[1]===r);
+  if(oth)return {key:"other",name:"其他"};
+  return null;
+}
 
 /* ================= v112 扁平图标库 =================
    全站导航图标统一为描边式扁平 SVG（stroke=currentColor，随主题配色），
@@ -2440,15 +2725,18 @@ function heroBar(){
   const hh=new Date().getHours();
   const greet=hh<6?"夜深了":hh<9?"早上好":hh<12?"上午好":hh<14?"中午好":hh<18?"下午好":"晚上好";
   /* v140b：提醒文字并入问候同一行（用户反馈）；日期天气在蓝卡日期行 */
-  const heroHint=overdue.length?`⚠️ ${overdue.length} 项待办已逾期`:todayTodos.length?`今日 ${todayTodos.length} 项待办待处理`:"今天没有到期事项 ✨";
+  /* v238：访客模式下个人域数据不上机，提示语要说清是「不可见」而非「没有」 */
+  const heroHint=overdue.length?`⚠️ ${overdue.length} 项待办已逾期`:todayTodos.length?`今日 ${todayTodos.length} 项待办待处理`
+    :(visitorView()?"访客模式不含待办数据":"今天没有到期事项 ✨");
   return `<div class="hero">
     <div class="hero-top">
       <div class="hero-l"><div class="hero-greet">${greet}，${esc(s.myName||"老师")}<span class="hero-date">${heroHint}</span></div></div>
       <div class="hero-stats">
+        ${visitorView()?"":`
         <button class="hpill${overdue.length?" bad":""}" data-go="gr" data-sub="todos"><b>${overdue.length}</b><span>逾期</span></button>
         <button class="hpill" data-go="gr" data-sub="todos"><b>${todayTodos.length}</b><span>今日待办</span></button>
         <button class="hpill" data-go="gr" data-sub="mysched"><b>${sched.items.length}</b><span>今日课程</span></button>
-        <button class="hpill" data-go="gr" data-sub="events"><b>${week7}</b><span>近7天</span></button>
+        <button class="hpill" data-go="gr" data-sub="events"><b>${week7}</b><span>近7天</span></button>`}
       </div>
     </div>
   </div>`;
@@ -2503,13 +2791,17 @@ function renderHome(){
   const projRowsAll=[...projRows,...upcomingTasks.map(t=>`<div class="ag-item"><span class="d">${fmtMD(t.due)}</span><span>📌 ${esc(t.title)}（${esc(t.proj||"")}）</span></div>`)];
   const projShow=projRowsAll.slice(0,5),projRest=projRowsAll.length-5;
   /* v135 快捷入口已融合进 hero 蓝条（hero-quick），此处不再渲染独立卡排 */
+  /* v238：访客模式下「个人域」数据（待办/日程/随手记/课题）整域不上机 ——
+     空态必须区分「真的没有」与「访客不可见」，否则领导会误判学校没有待办 */
+  const grBlocked=visitorView();
+  const grEmpty=`访客模式不含待办数据（属个人域，不下载到访客设备）`;
   return `
   <div class="grid2">
     <div class="card hm-todo"><h3>⏰ 待办事项 <span class="sub">${overdue.length?`<span class="tag t-red">${overdue.length} 项逾期</span>`:""}今天 ${todayTodos.length} 项</span>
       <span class="spacer"></span><button class="btn sm" data-go="gr" data-sub="todos">全部待办 →</button></h3>
-      ${todoShow.join("")}
-      ${moreFoot(todoRest,"gr","todos","全部待办")}
-      ${!todoRows.length?`<div class="empty">今天没有到期事项 ✨</div>`:""}
+      ${grBlocked?"":todoShow.join("")}
+      ${grBlocked?"":moreFoot(todoRest,"gr","todos","全部待办")}
+      ${!todoRows.length?`<div class="empty">${grBlocked?grEmpty:"今天没有到期事项 ✨"}</div>`:""}
     </div>
     ${visitorView()?`<div class="card hm-cls"><h3>📅 今天的课</h3><div class="empty">访客模式不含班级课表（属班级域数据）</div></div>`
     :`<div class="card hm-cls"><h3>📅 今天的课 <span class="sub">${esc(sched.day)}<span class="muted"> · 已结束的自动收起</span></span>
@@ -2520,31 +2812,32 @@ function renderHome(){
   </div>
   <div class="grid2">
     <div class="card hm-week"><h3>🗓 近7天安排 <span class="sub">日程 / 考试 / 监考 / 课题节点 / 截止事项</span></h3>
-      ${weekShow.map(a=>`<div class="ag-item"><span class="d">${fmtMD(a.date)} ${WEEK[dateD(a.date).getDay()]}</span><span>${esc(a.text)}</span></div>`).join("")}
-      ${moreFoot(week7.length-weekShow.length,"gr","events","近7天全部")}
-      ${!week7.length?`<div class="empty">未来 7 天暂无安排</div>`:""}
+      ${grBlocked?"":weekShow.map(a=>`<div class="ag-item"><span class="d">${fmtMD(a.date)} ${WEEK[dateD(a.date).getDay()]}</span><span>${esc(a.text)}</span></div>`).join("")}
+      ${grBlocked?"":moreFoot(week7.length-weekShow.length,"gr","events","近7天全部")}
+      ${!week7.length?`<div class="empty">${grBlocked?"访客模式不含日程数据（属个人域）":"未来 7 天暂无安排"}</div>`:""}
     </div>
     <div class="card hm-quick"><h3>✏ 快速记录</h3>
+      ${grBlocked?`<div class="empty">访客只读模式不能记录（写入操作已停用）</div>`:`
       <div class="frow">
         <div class="field" style="flex:2"><label>内容</label><input id="qcText" placeholder="记点什么…（回车存入随手记）"></div>
         <div class="field" style="flex:.8"><label>日期（默认今天）</label><input type="date" id="qcDate" value="${todayStr()}"></div>
         <div class="field" style="flex:.7"><label>归属</label><select id="qcOwner"><option>个人</option><option>班主任</option><option>教科室</option><option>教务</option></select></div>
       </div>
-      <div class="flex"><button class="btn primary" data-act="qcTodo">→ 存为待办</button><button class="btn" data-act="qcNote">→ 存入随手记</button></div>
+      <div class="flex"><button class="btn primary" data-act="qcTodo">→ 存为待办</button><button class="btn" data-act="qcNote">→ 存入随手记</button></div>`}
     </div>
   </div>
   <div class="grid2">
-    <div class="card hm-proj"><h3>🔬 课题进度一览 <span class="sub">${projSummary}</span>
-      <span class="spacer"></span><button class="btn sm" data-go="jks" data-sub="projects">教科室台账 →</button></h3>
-      ${projShow.join("")}
-      ${moreFoot(projRest,"jks","projects","全部课题")}
-      ${!projRowsAll.length?"<div class='empty'>还没有登记课题 —— 到教科室「课题台账」新增</div>":""}
+    <div class="card hm-proj"><h3>🔬 课题进度一览 <span class="sub">${grBlocked?"访客模式不可见":projSummary}</span>
+      ${grBlocked?"":`<span class="spacer"></span><button class="btn sm" data-go="jks" data-sub="projects">教科室台账 →</button>`}</h3>
+      ${grBlocked?"":projShow.join("")}
+      ${grBlocked?"":moreFoot(projRest,"jks","projects","全部课题")}
+      ${grBlocked?"":(!projRowsAll.length?"<div class='empty'>还没有登记课题 —— 到教科室「课题台账」新增</div>":"")}
     </div>
-    <div class="card hm-radar"><h3>📡 申报雷达 <span class="sub">${radarUnread?`<span class="tag t-blue">${radarUnread} 条未读</span>`:"课题申报 / 评奖 · 新情报自动提醒"}</span>
-      <span class="spacer"></span><span class="hm-btns"><button class="btn sm" data-go="jks" data-sub="radar">📡 雷达页 →</button><button class="btn sm" data-act="radarLoad" data-force="1">🔄 刷新</button></span></h3>
-      ${State._radarNotices?(radarShow.length?radarRows.join(""):`<div class="empty">暂无情报，等下一轮扫描</div>`)
-        :`<div class="empty">${ghOk?"⏳ 正在获取情报…":"未连接云端同步，暂取不到情报 —— 到「设置 → 数据同步」连接后自动拉取"}</div>`}
-      ${moreFoot(radarRest,"jks","radar","雷达详情")}
+    <div class="card hm-radar"><h3>📡 申报雷达 <span class="sub">${grBlocked?"访客模式不可见":(radarUnread?`<span class="tag t-blue">${radarUnread} 条未读</span>`:"课题申报 / 评奖 · 新情报自动提醒")}</span>
+      ${grBlocked?"":`<span class="spacer"></span><span class="hm-btns"><button class="btn sm" data-go="jks" data-sub="radar">📡 雷达页 →</button><button class="btn sm" data-act="radarLoad" data-force="1">🔄 刷新</button></span>`}</h3>
+      ${grBlocked?`<div class="empty">访客模式不含课题情报（属教科室域）</div>`:(State._radarNotices?(radarShow.length?radarRows.join(""):`<div class="empty">暂无情报，等下一轮扫描</div>`)
+        :`<div class="empty">${ghOk?"⏳ 正在获取情报…":"未连接云端同步，暂取不到情报 —— 到「设置 → 数据同步」连接后自动拉取"}</div>`)}
+      ${grBlocked?"":moreFoot(radarRest,"jks","radar","雷达详情")}
     </div>
   </div>`;
 }
@@ -3784,10 +4077,10 @@ function profileCard(st){
       <div class="muted" style="font-size:11.5px;margin-top:4px">名次为并列名次（同分同名次），分母=参考人数：年级/全年级 · 方向/该方向 · 班级/本班；"缺"=按缺考口径剔除的 0 分；虚线处点击显示完整号码</div>`
       :`<div class="empty" style="padding:16px"><div class="big">📄</div>名册中没有该生的历次考试成绩记录（可能缺考或考试库中无同名学生）</div>`}
     <div style="margin-top:9px;font-size:12.5px;color:#334155;display:flex;align-items:center;gap:8px">
-      <b style="font-weight:600">家校沟通</b><span style="color:#64748b">共 ${comms.length} 条</span>
+      <b style="font-weight:600">家校沟通</b>${visitorView()?`<span style="color:#64748b">访客模式不含沟通记录（家校沟通独立云通道不下载到访客设备）</span>`:`<span style="color:#64748b">共 ${comms.length} 条</span>
       ${comms.length?`<a href="javascript:void(0)" data-act="commGoStu" data-name="${escA(st.name)}" data-cls="${escA(st.cls||"")}">查看全部 →</a>`:""}
       <span style="flex:1"></span>
-      <span style="color:#64748b;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:380px">${comms.length?`最近：${escA(comms[0].dt||"")} ${escA(comms[0].way||"")} · ${escA((comms[0].content||"").slice(0,26))}${(comms[0].content||"").length>26?"…":""}`:"暂无记录"}</span>
+      <span style="color:#64748b;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:380px">${comms.length?`最近：${escA(comms[0].dt||"")} ${escA(comms[0].way||"")} · ${escA((comms[0].content||"").slice(0,26))}${(comms[0].content||"").length>26?"…":""}`:"暂无记录"}</span>`}
     </div>
   </div>`;
 }
@@ -14176,6 +14469,28 @@ function dedupeTeachers(list){
   });
   return out;
 }
+/* v238 安全：AI 密钥处理
+   ① 上传侧：配置.json 里剔除 dsKey/sfKey/cuKey（密钥不落云，否则随访客设备扩散）
+   ② 下载侧：云端配置覆盖本机时，必须保住本机已有的密钥，否则主人设备会被云端空配置抹掉密钥
+   ③ 访客侧：访客设备上彻底清除本机残留密钥（历史同步可能已带入）
+   —— 三者缺一，主人的密钥会被云端覆盖掉、或密钥会漏给访客。 */
+const AI_KEY_FIELDS=["dsKey","sfKey","cuKey"];
+function aiStripKeys(settingsObj){
+  /* 去掉密钥的副本（不改原对象） */
+  if(!settingsObj||!settingsObj.ai)return settingsObj;
+  const ai=Object.assign({},settingsObj.ai);
+  AI_KEY_FIELDS.forEach(f=>{delete ai[f];});
+  return Object.assign({},settingsObj,{ai:ai});
+}
+function aiKeepLocalKeys(remote,local){
+  /* 用云端配置覆盖本机配置时，把本机已有密钥保留下来（云端不再携带密钥） */
+  if(!remote||!local||!local.ai)return remote;
+  const r=Object.assign({},remote),ai=Object.assign({},remote.ai||{});
+  let any=false;
+  AI_KEY_FIELDS.forEach(f=>{if(local.ai[f]){ai[f]=local.ai[f];any=true;}});
+  if(any)r.ai=ai;
+  return r;
+}
 const Sync={
   device:(()=>{let d=null;try{d=localStorage.getItem("tbDevice");}catch(e){}
     if(!d){d=Math.random().toString(36).slice(2,10);try{localStorage.setItem("tbDevice",d);}catch(e){}}
@@ -14216,6 +14531,19 @@ const Sync={
   visitorRO(){try{return localStorage.getItem("tbVisitorRO")==="1";}catch(e){return false;}},
   setVisitorRO(on){try{on?localStorage.setItem("tbVisitorRO","1"):localStorage.removeItem("tbVisitorRO");}catch(e){}},
   activeChannels(){return this.visitorRO()?this.CH.filter(c=>this.VISITOR_KEYS.includes(c.key)):this.CH;},
+  /* v238 安全：清除本机残留的 AI 密钥（访客设备绝不能留有可用密钥）
+     —— 密钥可能来自历史同步（旧版本曾把 settings.ai 整份写进 配置.json 并下发到本机）。
+     幂等：清完再清无副作用；只动 settings.ai 的三个 Key 字段，其余配置不动。 */
+  async purgeLocalAiKeys(){
+    const st=State.meta&&State.meta.settings;
+    if(!st||!st.ai)return false;
+    let had=false;const ai=Object.assign({},st.ai);
+    AI_KEY_FIELDS.forEach(f=>{if(ai[f]){delete ai[f];had=true;}});
+    if(!had)return false;
+    State.meta.settings=Object.assign({},st,{ai:ai});
+    try{await DB.metaSet("settings",State.meta.settings);}catch(e){}
+    return true;
+  },
   /* ===== 兼容别名（成绩通道沿用旧存取） ===== */
   examsRev(){return this.chRev(this.CH[2]);},
   setExamsRev(n){this.setChRev(this.CH[2],n);},
@@ -14447,6 +14775,9 @@ const Sync={
     if(ch.meta&&ch.meta.length){
       const m={};ch.meta.forEach(k=>{if(State.meta[k]!==undefined)m[k]=State.meta[k];});
       m.metaTime={};ch.meta.forEach(k=>{m.metaTime[k]=((State.meta.metaTime||{})[k])||0;});
+      /* v238 安全：AI 密钥绝不进云端 —— 配置.json 会在访客只读设备上被下载，
+         dsKey/sfKey/cuKey 一旦落云就会随访客设备扩散。model/provider/temperature 保留（不含隐私）。 */
+      if(m.settings)m.settings=aiStripKeys(m.settings);
       p.meta=m;
     }
     const d={};(ch.stores||[]).forEach(s=>d[s]=State.data[s]);
@@ -14459,7 +14790,12 @@ const Sync={
     if(ch.mode==="replace"){this._exApplyMain(p.exams);return true;}
     const hasMeta=ch.meta&&ch.meta.length;
     if(merge===false){
-      if(hasMeta)(ch.meta||[]).forEach(k=>{if(p.meta&&p.meta[k]!==undefined&&State.meta[k]!==p.meta[k]){State.meta[k]=p.meta[k];changed=true;}});
+      if(hasMeta)(ch.meta||[]).forEach(k=>{
+        if(p.meta&&p.meta[k]!==undefined){
+          /* v238：settings 用云端版本覆盖时，保住本机 AI 密钥（云端已不再携带） */
+          const nv=(k==="settings")?aiKeepLocalKeys(p.meta[k],State.meta[k]):p.meta[k];
+          if(State.meta[k]!==nv){State.meta[k]=nv;changed=true;}
+        }});
       (ch.stores||[]).forEach(s=>{
         const v=(s==="teachers")?dedupeTeachers((p.data&&p.data[s])||[]):((p.data&&p.data[s])||[]);
         if(JSON.stringify(v)!==JSON.stringify(State.data[s]))changed=true;
@@ -14469,7 +14805,9 @@ const Sync={
         const rt=(p.meta&&p.meta.metaTime)||{},lt=(State.meta&&State.meta.metaTime)||{};
         (ch.meta||[]).forEach(k=>{
           if(p.meta&&p.meta[k]!==undefined){
-            if(State.meta[k]===undefined||((lt[k]||0)<=(rt[k]||0))){if(State.meta[k]!==p.meta[k]){State.meta[k]=p.meta[k];changed=true;}}
+            /* v238：合并路径同样保住本机 AI 密钥 */
+            const nv=(k==="settings")?aiKeepLocalKeys(p.meta[k],State.meta[k]):p.meta[k];
+            if(State.meta[k]===undefined||((lt[k]||0)<=(rt[k]||0))){if(State.meta[k]!==nv){State.meta[k]=nv;changed=true;}}
           }
         });
         const mt=Object.assign({},lt);(ch.meta||[]).forEach(k=>{mt[k]=Math.max(lt[k]||0,rt[k]||0);});
@@ -14552,6 +14890,9 @@ const Sync={
   /* ===== 启动 / 迁移 / 通道对齐 ===== */
   async init(){
     this.updateChip();
+    /* v238 安全：进入访客只读模式前，先把本机可能残留的 AI 密钥清掉
+       （历史同步可能已把密钥带进本地库；访客设备绝不能留有可用密钥） */
+    if(this.visitorRO())await this.purgeLocalAiKeys();
     await this.ghLoadCfg();
     if(this.ghCfg){
       this.ghConn=true;this.status="sync";this.updateChip();
@@ -14944,6 +15285,8 @@ const Sync={
         const w=await this._probeWrite();
         if(w===false){
           this.setVisitorRO(true);this.updateChip();
+          /* v238 安全：自动进访客模式后，立刻清掉本机残留的 AI 密钥 */
+          try{await this.purgeLocalAiKeys();}catch(e){}
           toast("👁 检测到只读令牌，已自动开启访客只读模式");
         }
       }
@@ -14962,6 +15305,8 @@ const Sync={
       const msg=(e&&e.message)||String(e);
       if(!this.visitorRO()&&msg.includes("403")){
         this.setVisitorRO(true);this.updateChip();
+        /* v238 安全：自动进访客模式后清掉本机残留 AI 密钥 */
+        try{await this.purgeLocalAiKeys();}catch(e){}
         try{
           await this._syncAllOnce();
           this.ghConn=true;this._ghErr=null;this.status="on";this.lastSync=new Date();
@@ -15337,6 +15682,10 @@ ACTIONS.cloudChipClick=async()=>{
 ACTIONS.visitorOn=()=>{
   if(!confirm("开启访客只读模式？\n\n开启后本机只拉取「配置/年级/成绩」三个文件，上传全部停用。请确认这台设备的令牌是【只读令牌】。"))return;
   Sync.setVisitorRO(true);
+  /* v238 安全：开启访客模式即清除本机残留的 AI 密钥（访客设备不留可用密钥） */
+  Sync.purgeLocalAiKeys().then(cleared=>{
+    if(cleared)toast("👁 已清除本机残留的 AI 密钥（访客设备不留密钥）");
+  }).catch(()=>{});
   Sync.updateChip();render();
   toast("👁 已开启访客只读模式（上传停用，仅拉取 配置/年级/成绩）");
 };
