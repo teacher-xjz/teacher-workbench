@@ -40,16 +40,15 @@ input,select,textarea{font-family:inherit;font-size:14px;color:var(--text)}
 #dockSub.show{display:block;overflow-x:auto;scrollbar-width:none}
 #dockSub::-webkit-scrollbar{display:none}
 #dockSub .dockrow{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
-/* v237：年级吸顶条两行——四区行 + 当前分区功能行，与正文顶部两级联动一致 */
-#dockSub .dockzones{padding-bottom:7px;margin-bottom:7px;border-bottom:1px solid rgba(255,255,255,.18)}
+/* v240：旧「四区＋功能」两行样式全部删除，吸顶条统一单层，与正文顶部条目行同源 */
 #dockSub .dpill{flex:0 0 auto;padding:4px 13px;border-radius:999px;background:rgba(255,255,255,.14);color:rgba(255,255,255,.92);font-size:12.5px;cursor:pointer;white-space:nowrap;user-select:none}
 #dockSub .dpill:hover{background:rgba(255,255,255,.24)}
 #dockSub .dpill.active{background:#FAF6ED;color:#123D82;font-weight:600}
-#dockSub .dz{background:rgba(255,255,255,.08);color:rgba(255,255,255,.8)}
-#dockSub .dz:hover{background:rgba(255,255,255,.18)}
-#dockSub .dz.active{background:#FAF6ED;color:#123D82;font-weight:600}
 #dockSub .dpill.off{background:rgba(255,255,255,.05);color:rgba(255,255,255,.42);border:1px dashed rgba(255,255,255,.25);cursor:not-allowed}
 #dockSub .dpill.off:hover{background:rgba(255,255,255,.05)}
+/* v240：跨域按钮被拦截时，目标域块/顶栏按钮闪亮引导 */
+@keyframes domhint{0%,100%{box-shadow:none}30%,70%{box-shadow:0 0 0 3px #F59E0B}}
+.domhint{animation:domhint .5s ease-in-out 3}
 #nav .navbar{max-width:1200px;margin:0 auto;padding:0 10px;display:flex;align-items:center;gap:8px}
 #navInner{display:flex;gap:2px;overflow-x:auto;-webkit-overflow-scrolling:touch;scrollbar-width:none;min-width:0;flex:1}
 /* v239 顶栏常驻按钮：首页（左）+ 设置齿轮（右）——不受六域导航影响，任何页面一键直达
@@ -451,10 +450,10 @@ canvas.chart{width:100%;display:block}
     <div class="datebox" id="dateBox"></div>
   </div>
   <div id="nav"><div class="navbar">
-    <button class="navbtn navbtn-home" data-go="home" title="回到首页">🏠<span class="nb-txt"> 首页</span></button>
+    <button class="navbtn navbtn-home" data-go="home" data-explicit="1" title="回到首页">🏠<span class="nb-txt"> 首页</span></button>
     <div id="navInner"></div>
     <span id="cloudChip"></span>
-    <button class="navbtn navbtn-set" data-go="set" title="设置">⚙️</button>
+    <button class="navbtn navbtn-set" data-go="set" data-explicit="1" title="设置">⚙️</button>
     <div class="gsearch"><input id="gsq" placeholder="🔍 搜学生（按 /）" autocomplete="off"><div id="gsList"></div></div>
   </div></div>
   <div id="dockSub"></div>
@@ -480,7 +479,7 @@ break;case"<bookViews":;case"<bookViews>":;case"</bookViews>":break;case"<workbo
 window.ensurePptx=()=>new Promise((res,rej)=>{if(window.PptxGenJS)return res();const s=document.createElement("script");s.src="pptxgen.bundle.js";s.onload=()=>window.PptxGenJS?res():rej(new Error("组件异常"));s.onerror=()=>rej(new Error("未找到 pptxgen.bundle.js（PPT 组件需与页面同目录）"));document.head.appendChild(s);});</script>
 <script>
 "use strict";
-window.APP_VERSION="v239";
+window.APP_VERSION="v240";
 "use strict";
 /* ================= 工具 ================= */
 /* 版本号：由 build.py 注入 window.APP_VERSION，显示在顶栏标题下方 */
@@ -723,7 +722,31 @@ function visitorItemMissing(it){
   if(typeof itemMissing!=="function")return [];
   return itemMissing(it);
 }
-function go(route,sub){
+/* ================= v240 域锚定：禁止页面内按钮把蓝条高亮带去别的域 =================
+   规则：只有点蓝色域块（data-dom）或顶栏首页/设置、全局搜索、首页快捷入口
+   才能显式切换当前域；域内页签与功能按钮一律不得改变域锚。
+   程序化 go()（测试/深链/异步回调）在 _inUserClick=false 时不拦截，
+   保证全量回归零破坏；用户点击链路（click 委托）置 _inUserClick=true 统一把关。 */
+let _domainAnchor=null;
+let _inUserClick=false;
+function domainAnchorActive(){
+  return typeof DOMAINS!=="undefined"&&typeof JW_TABS_V235!=="undefined";
+}
+function domainBlockHint(route,sub,td){
+  const it=(typeof findDomainItem==="function")?findDomainItem(route,sub):null;
+  const label=it?it[0]:"该功能";
+  let el=null;
+  if(td){
+    toast("「"+label+"」属于「"+td.name+"」域，请点上方蓝色导航块「"+td.name+"」进入",3200);
+    el=document.querySelector('#navInner [data-dom="'+td.key+'"]');
+  }else{
+    const btn=route==="set"?document.querySelector(".navbtn-set"):document.querySelector(".navbtn-home");
+    toast("「"+label+"」在顶栏「"+(route==="set"?"⚙️ 设置":"🏠 首页")+"」，请点顶栏按钮进入",3200);
+    el=btn;
+  }
+  if(el){el.classList.remove("domhint");void el.offsetWidth;el.classList.add("domhint");setTimeout(()=>el.classList.remove("domhint"),1500);}
+}
+function go(route,sub,opts){
   /* v80：全局统计口径收口到「设置→成绩统计口径」，旧深链 jw/lines 自动改道 */
   if(route==="jw"&&sub==="lines"){route="set";sub="lines";}
   /* v111 导航精简改道：移除页签的旧深链自动跳到替代页面（功能零损失） */
@@ -751,6 +774,19 @@ function go(route,sub){
     }
   }
   if(route==="set"&&Lock.has()&&!Lock.unlocked()){Lock.prompt();return;}
+  /* v240 域锚定校验：用户点击产生的跨域跳转一律拦截并引导到对应域块 */
+  if(domainAnchorActive()){
+    const td=(typeof domainOf==="function")?domainOf(route,sub):null;
+    const targetKey=td?td.key:"other";
+    const ex=!!(opts&&opts.explicit);
+    const fromHome=_domainAnchor==="other"&&State.route==="home";
+    if(!ex&&_inUserClick&&_domainAnchor&&targetKey!==_domainAnchor&&!fromHome){
+      domainBlockHint(route,sub,td);return;
+    }
+    /* 程序化 go()（深链/异步回调/测试）同步更新域锚但不拦截；
+       用户点击链路只有显式切域或同域才走到这里，避免锚点滞后误拦当前域条目 */
+    if(!_inUserClick||ex||!_domainAnchor||fromHome)_domainAnchor=targetKey;
+  }
   State.route=route;if(sub)State.sub[route]=sub;render();
 }
 /* v238 辅助：在指定路由下找第一个访客可见的条目 */
@@ -838,9 +874,11 @@ function render(keepScroll){
   const v=App.routes[State.route];
   /* v139：hero 问候条渲染进蓝卡 #heroHost，页面正文渲染进 #main，二者分离 */
   $("#heroHost").innerHTML=(typeof heroBar==="function"?heroBar():"");
-  /* v238：内容域条目行（当前域内的功能入口）渲染在正文顶部 */
-  renderDomainItems();
   $("#main").innerHTML=((typeof Grad!=="undefined"&&State.gradView)?Grad.banner():"")+(v?v():"");
+  /* v238：内容域条目行（当前域内的功能入口）渲染在正文顶部
+     v240：必须在正文之后渲染——部分页面（如 renderJw）会在渲染中把旧深链 roster/watch
+     改道为 stu/focus，提前渲染会让 #domItems 滞后于 #dockSub 与蓝色域行 */
+  renderDomainItems();
   /* v186 宽屏自适应门控：仅首页路由加 body.home3（三列网格+容器放宽），其他页面布局零影响 */
   document.body.classList.toggle("home3",State.route==="home");
   /* v238：内容域导航启用标记（用于隐藏页面自带的重复页签行）
@@ -877,48 +915,37 @@ function updateBrand(){
 /* ================= v142 滚动联动子栏目行 =================
    点身份页签后往下滚动，hero 滚过吸顶蓝卡时，子栏目胶囊行自动出现在导航条下方
    （绝对定位覆盖，不挤压正文布局）；滚回顶部自动收起；首页无子栏目行。 */
+/* ================= v240 吸顶条：与正文顶部条目行同源，六域统一单层 =================
+   旧「四区＋当前分区」两行分支全部取消（用户拍板）；吸顶条只显示 currentDomain() 的条目，
+   按钮集合/文案/顺序/唯一高亮与 #domItems 完全一致，访客置灰复用 visitorItemOK。 */
 function dockPillsFor(){
-  const r=State.route;
-  if(r==="bzr"&&typeof BZR_TABS!=="undefined")return BZR_TABS;
-  /* v237 方案二：滚动吸顶条显示「四区＋当前分区三级」两行，与正文顶部两级联动分区条一致 */
-  if(r==="jw"&&typeof JW_TABS_V235!=="undefined")return JW_TABS_V235;
-  if(r==="jw"&&typeof JW_TABS!=="undefined")return JW_TABS;
-  if(r==="jks"&&typeof JKS_TABS!=="undefined")return JKS_TABS;
-  if(r==="gr"&&typeof GR_TABS!=="undefined")return GR_TABS;
-  if(r==="set"&&typeof SET_TABS!=="undefined"){
-    /* 与 renderSet 同一套可见性：访客只留同步与备份；只读令牌隐藏资料上传 */
-    let ts=SET_TABS;
-    if(typeof visitorView==="function"&&visitorView())ts=ts.filter(t=>t[0]==="sync");
-    else if(typeof Sync!=="undefined"&&Sync.visitorRO&&Sync.visitorRO())ts=ts.filter(t=>t[0]!=="upload");
-    return ts;
-  }
-  return null;
+  if(typeof DOMAINS==="undefined")return null;
+  if(typeof OTHER_SKIP_ROUTES!=="undefined"&&OTHER_SKIP_ROUTES.includes(State.route))return null;
+  const cur=(typeof currentDomain==="function")?currentDomain():null;
+  if(!cur)return null;
+  const doms=(typeof visibleDomains==="function")?visibleDomains():[];
+  const d=doms.find(x=>x.key===cur.key);
+  if(!d)return null;
+  return (d.all&&d.all.length)?d.all:d.items;
 }
 let _dockKey="";
 function updateDockSub(){
   const el=document.getElementById("dockSub");if(!el)return;
   const pills=(typeof dockPillsFor==="function")?dockPillsFor():null;
-  let cur=State.sub[State.route];
-  if(State.route==="jw"&&(cur==="roster"||cur==="transfer"||cur==="watch"||cur==="trend"))cur="stu";
+  const r=State.route,cur=State.sub[r]||"";
   if(!pills){el.classList.remove("show");el.innerHTML="";_dockKey="";return;}
-  const key=State.route+":"+cur+":"+((typeof Sync!=="undefined"&&Sync.visitorRO&&Sync.visitorRO())?"ro":"")+((typeof visitorView==="function"&&visitorView())?"vv":"");
+  const dk=((typeof currentDomain==="function")&&currentDomain()||{}).key||"";
+  const key=dk+":"+r+":"+cur+":"+((typeof Sync!=="undefined"&&Sync.visitorRO&&Sync.visitorRO())?"ro":"")+((typeof visitorView==="function"&&visitorView())?"vv":"");
   if(key!==_dockKey){
     _dockKey=key;
-    /* v237：年级吸顶条两行——第一行四区（data-zone），第二行当前分区功能（data-sub） */
-    if(State.route==="jw"&&typeof JW_SECTIONS!=="undefined"&&typeof jwZoneOf==="function"){
-      const zk=jwZoneOf(cur),g=JW_SECTIONS.find(x=>x.key===zk)||JW_SECTIONS[0];
-      el.innerHTML=`<div class="dockrow dockzones">`+JW_SECTIONS.map(x=>
-        `<div class="dpill dz${x.key===zk?" active":""}" data-zone="${x.key}">${x.name}</div>`).join("")+
-        `</div><div class="dockrow dockitems">`+g.pages.map(t=>
-        `<div class="dpill${cur===t[0]?" active":""}" data-sub="${t[0]}">${t[1]}</div>`).join("")+`</div>`;
-    }else{
-      /* v239 修正：此前非年级路由漏掉了 .dockrow（display:flex）包装，
-         .dpill 退化成块级 div → 竖排一列、每条占满整行宽度、右侧大片留白，
-         还把 136px 高的深蓝块压在六域条目行上方。
-         现在统一包进 .dockrow dockitems，横向排布（.dpill 的 flex:0 0 auto 本就为此设计）。 */
-      el.innerHTML=`<div class="dockrow dockitems">`+pills.map(t=>
-        `<div class="dpill${cur===t[0]?" active":""}" data-sub="${t[0]}">${t[1]}</div>`).join("")+`</div>`;
-    }
+    el.innerHTML=`<div class="dockrow dockitems">`+pills.map(it=>{
+      const act=(it[1]===r&&it[2]===cur)?" active":"";
+      if(typeof visitorItemOK==="function"&&!visitorItemOK(it)){
+        const miss=(typeof visitorItemMissing==="function")?visitorItemMissing(it).join("、"):"权限外数据";
+        return `<div class="dpill off" data-dommiss="${miss}">${it[0]}</div>`;
+      }
+      return `<div class="dpill${act}" data-domgo="${it[1]}|${it[2]}">${it[0]}</div>`;
+    }).join("")+`</div>`;
   }
   let show=false;
   try{
@@ -942,10 +969,11 @@ function renderKeep(){
   if(window.scrollTo)window.scrollTo(0,y);
 }
 document.addEventListener("click",e=>{
-  const g=e.target.closest("[data-go]");if(g){go(g.dataset.go,g.dataset.sub);return;}
-  /* v238：内容域条目行点击（data-domgo="路由|子页签"） */
+  const g=e.target.closest("[data-go]");
+  if(g){_inUserClick=true;try{go(g.dataset.go,g.dataset.sub,g.dataset.explicit?{explicit:true}:undefined);}finally{_inUserClick=false;}return;}
+  /* v238：内容域条目行点击（data-domgo="路由|子页签"）；v240：吸顶条同源也走此入口 */
   const dg=e.target.closest("[data-domgo]");
-  if(dg){const p=dg.dataset.domgo.split("|");go(p[0],p[1]||"");return;}
+  if(dg){const p=dg.dataset.domgo.split("|");_inUserClick=true;try{go(p[0],p[1]||"");}finally{_inUserClick=false;}return;}
   /* v238：访客下置灰条目 → 说明缺失的文件，不跳空白页 */
   const dm=e.target.closest("[data-dommiss]");
   if(dm){toast("访客模式：该项依赖 "+(dm.dataset.dommiss||"权限外数据")+"，该文件不下载到访客设备");return;}
@@ -977,7 +1005,8 @@ document.addEventListener("click",e=>{
       const it=list.find(x=>visitorItemOK(x));
       if(it)target=[it[1],it[2]];
     }
-    if(target)go(target[0],target[1]||"");
+    /* v240：点蓝色域块是唯一的「显式切域」入口，同步更新域锚 */
+    if(target)go(target[0],target[1]||"",{explicit:true});
     else toast(visitorView()?"访客模式：不含该域数据":"该域暂无可用入口");
     return;
   }
@@ -1001,7 +1030,10 @@ document.addEventListener("click",e=>{
   e.preventDefault();
   /* v190 同步提速：异步动作点击即进入忙碌态（按钮锁定+「处理中…」），完成自动恢复——
      根治「点了没反应→反复点→请求排队更慢」；动作内部会 render() 重建 DOM 时按钮节点已销毁，恢复自动跳过 */
-  const r=fn(id,el);
+  /* v240：ACTIONS 内的同步 go() 同属用户点击链路，受域锚定把关 */
+  _inUserClick=true;
+  let r;
+  try{r=fn(id,el);}finally{_inUserClick=false;}
   if(r&&typeof r.finally==="function"&&el.tagName==="BUTTON"&&!el.disabled){
     el.disabled=true;
     const orig=el.innerHTML,cls=el.className;
@@ -2560,7 +2592,7 @@ function gsGoTeacher(id){
   tprofRemember(id);State.tprofSel=id;State.tprofQ="";State.tprofSubj="";
   const inp=document.getElementById("gsq");if(inp)inp.value="";
   const l=document.getElementById("gsList");if(l)l.style.display="none";
-  go("jw","tprofile");
+  go("jw","tprofile",{explicit:true});
   setTimeout(()=>{const c=document.getElementById("tprofCard");if(c&&c.scrollIntoView)c.scrollIntoView({behavior:"smooth",block:"start"});},80);
 }
 function gsGo(id){
@@ -2569,7 +2601,7 @@ function gsGo(id){
   State.bzrSelId=id;State.bzrQ="";
   const inp=document.getElementById("gsq");if(inp)inp.value="";
   const l=document.getElementById("gsList");if(l)l.style.display="none";
-  go("bzr","profile");
+  go("bzr","profile",{explicit:true});
   /* v141：搜索直达后自动定位到档案卡（否则停在名单条顶部，卡片在视口外） */
   setTimeout(()=>{const c=document.getElementById("profCard");if(c&&c.scrollIntoView)c.scrollIntoView({behavior:"smooth",block:"start"});},80);
 }
@@ -2634,7 +2666,7 @@ function gsDeepLink(){
       if(hits.length===1){gsGo(hits[0].id);return;}
       if(hits.length>1){
         State.bzrQ=name;State.bzrSelId=null;State.bzrCls=null;
-        go("bzr","profile");
+        go("bzr","profile",{explicit:true});
         toast("找到 "+hits.length+" 位「"+name+"」，请在名单条中点选对应班级的学生");
         return;
       }
