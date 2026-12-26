@@ -479,7 +479,7 @@ break;case"<bookViews":;case"<bookViews>":;case"</bookViews>":break;case"<workbo
 window.ensurePptx=()=>new Promise((res,rej)=>{if(window.PptxGenJS)return res();const s=document.createElement("script");s.src="pptxgen.bundle.js";s.onload=()=>window.PptxGenJS?res():rej(new Error("组件异常"));s.onerror=()=>rej(new Error("未找到 pptxgen.bundle.js（PPT 组件需与页面同目录）"));document.head.appendChild(s);});</script>
 <script>
 "use strict";
-window.APP_VERSION="v241";
+window.APP_VERSION="v242";
 "use strict";
 /* ================= 工具 ================= */
 /* 版本号：由 build.py 注入 window.APP_VERSION，显示在顶栏标题下方 */
@@ -9121,12 +9121,13 @@ document.addEventListener("change",e=>{
 function jwElist(){
   return `<div class="card"><h3>📋 应考名单<span class="sub">异动台账回放到基准日期（默认今天）；导出含姓名/班级/身份证号三列，身份证文本格式防丢位数</span></h3>
     <div class="notice blue">名单=<b>异动台账回放到基准日期</b>后的在读学生：休学/退学等学生从其生效日起自动不出现在名单中。已知下次考试日期或考前还有异动要生效时，把日期改为考试日即可。</div>
-    <div class="frow"><div class="field" style="flex:1.2"><label>基准日期（该日应考状态）</label><input type="date" id="elistDate" value="${escA(todayStr())}"></div>
-    <div class="field" style="flex:2"><label>操作</label>
+    <div class="frow" style="align-items:flex-end"><div class="field" style="flex:0 0 220px"><label>基准日期（该日应考状态）</label><input type="date" id="elistDate" value="${escA(todayStr())}"></div>
+    <div class="field" style="flex:1;min-width:360px"><label>操作</label>
+      <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center">
       <button class="btn sm" data-act="elistRefresh">🔄 刷新预览</button>
-      <button class="btn sm primary" data-act="elistExport" style="margin-left:8px">⬇️ 导出名单</button>
-      <button class="btn sm primary" data-act="elistSubjExport" style="margin-left:8px">📊 导出学科人数表</button>
-      <span class="muted" style="margin-left:8px">改日期后点「刷新预览」；导出始终用当前日期</span></div></div>
+      <button class="btn sm primary" data-act="elistExport">⬇️ 导出名单</button>
+      <button class="btn sm primary" data-act="elistSubjExport">📊 导出学科人数表</button>
+      <span class="muted">改日期后点「刷新预览」；导出始终用当前日期</span></div></div></div>
     <div id="elistPrev"></div></div>`;
 }
 function elistFill(){
@@ -10978,7 +10979,8 @@ function buildSubjectCount(date){
   return {date:P.date,total:P.total,subjects,classes,totalRow,jpRows,
     en:cnt("英语"),jp:cnt("日语"),excluded:P.excluded.length,leaked:P.leaked.length};
 }
-/* 公文格式工作表：方正公文小标宋二号大标题＋黑体小三表头＋仿宋_GB2312三号正文＋细实线＋横向A4一页宽 */
+/* 公文格式工作表：方正公文小标宋二号大标题＋黑体小三表头＋仿宋_GB2312三号正文＋细实线＋横向A4一页宽。
+   v242：样式改为 ZIP 字节层补写，不依赖运行时加载 876KB 样式版 XLSX（杜绝「⏳ 处理中…」卡住） */
 function subjDocSheet(wb,name,aoa,widths,opt){
   opt=opt||{};
   const ws=XLSX.utils.aoa_to_sheet(aoa);
@@ -10989,45 +10991,22 @@ function subjDocSheet(wb,name,aoa,widths,opt){
   ws["!pageSetup"]={paperSize:9,orientation:"landscape",fitToWidth:1,fitToHeight:0};
   ws["!freeze"]={xSplit:0,ySplit:(opt.headRow||2)+1,topLeftCell:"A"+((opt.headRow||2)+2),activePane:"bottomLeft",state:"frozen"};
   if(opt.filterEnd!=null)ws["!autofilter"]={ref:XLSX.utils.encode_range({s:{r:opt.headRow,c:0},e:{r:opt.filterEnd,c:widths.length-1}})};
-  const thin={style:"thin",color:{rgb:"000000"}};
-  const F_TITLE={name:"方正公文小标宋",sz:22},F_NOTE={name:"仿宋_GB2312",sz:12},
-    F_HEAD={name:"黑体",sz:15,bold:true},F_BODY={name:"仿宋_GB2312",sz:16},
-    F_SUM={name:"仿宋_GB2312",sz:16,bold:true};
-  if(ws["!ref"]){
+  if(opt.textFrom!=null&&ws["!ref"]){
     const rg=XLSX.utils.decode_range(ws["!ref"]);
-    for(let R=rg.s.r;R<=rg.e.r;R++)for(let C=rg.s.c;C<=rg.e.c;C++){
-      const cell=ws[XLSX.utils.encode_cell({r:R,c:C})];if(!cell)continue;
-      const st={border:{top:thin,bottom:thin,left:thin,right:thin},alignment:{vertical:"center",horizontal:"center"}};
-      if(R===0)st.font=F_TITLE;
-      else if(R===1){st.font=F_NOTE;st.alignment={vertical:"center",horizontal:"left"};}
-      else if(R===opt.headRow){st.font=F_HEAD;st.fill={fgColor:{rgb:"EFEFEF"}};}
-      else if(opt.sumRow===R){st.font=F_SUM;st.fill={fgColor:{rgb:"DCE6F1"}};}
-      else{
-        st.font=F_BODY;
-        if(opt.leftCols&&opt.leftCols.includes(C))st.alignment={vertical:"center",horizontal:"left"};
-      }
-      if(opt.textFrom!=null&&R>1&&C>=opt.textFrom&&cell.v)cell.z="@";
-      cell.s=st;
+    for(let R=(opt.headRow==null?2:opt.headRow+1);R<=rg.e.r;R++)for(let C=opt.textFrom;C<=rg.e.c;C++){
+      const cell=ws[XLSX.utils.encode_cell({r:R,c:C})];if(cell&&cell.v)cell.z="@";
     }
   }
   XLSX.utils.book_append_sheet(wb,ws,name);
+  (wb._subjSpecs||(wb._subjSpecs=[])).push({name,aoa,widths,opt});
   return ws;
 }
-/* 按需加载样式版 XLSX（xlsx-js-style 1.2.0，xlsx.full.bundle.js）；
-   日常瘦身版 xlsx.mini.min.js 不写单元格样式，公文格式字体/边框必须走样式版 */
-function ensureXlsxStyle(){
-  if(typeof XLSX!=="undefined"&&XLSX.style_version)return Promise.resolve();
-  return new Promise((res,rej)=>{
-    const s=document.createElement("script");s.src="xlsx.full.bundle.js";
-    s.onload=()=>(typeof XLSX!=="undefined"&&XLSX.style_version)?res():rej(new Error("样式版 XLSX 未就绪"));
-    s.onerror=()=>rej(new Error("样式版 XLSX 加载失败"));
-    document.head.appendChild(s);
-  });
-}
-/* 样式版 XLSX 写出器不写 pageSetup/冻结窗格，按 v218 ZIP 存储打包补写打印与冻结 XML，
-   保证横向 A4 缩放到一页宽、前 3 行冻结在 WPS/Excel 中真实生效 */
+/* 纯本地同步写出：用内置瘦身版 XLSX 生成结构，再按 v218 ZIP 存储打包补写公文字体/边框/底色、
+   身份证文本格式、横向 A4 一页宽与冻结前 3 行，点击即刻下载、零外部网络请求 */
 function subjWriteStyledXlsx(wb,fn){
-  const raw=new Uint8Array(XLSX.write(wb,{bookType:"xlsx",type:"array",compression:false}));
+  const b64=XLSX.write(wb,{bookType:"xlsx",type:"base64",compression:false});
+  const bin=atob(b64),raw=new Uint8Array(bin.length);
+  for(let i=0;i<bin.length;i++)raw[i]=bin.charCodeAt(i);
   const dv=new DataView(raw.buffer,raw.byteOffset,raw.byteLength),dec=new TextDecoder(),enc=new TextEncoder();
   const files=[];
   for(let i=0;i+30<raw.length;i++){
@@ -11038,9 +11017,59 @@ function subjWriteStyledXlsx(wb,fn){
     const data=raw.slice(i+30+nl+el,i+30+nl+el+csz);
     files.push({name,data:method===0?data.slice():new Uint8Array(0)});
   }
+  const stFile=files.find(f=>f.name==="xl/styles.xml");
+  let st=stFile?dec.decode(stFile.data):"";
+  const cnt=tag=>{const m=st.match(new RegExp("<"+tag+' count="(\\d+)"'));return m?Number(m[1]):0;};
+  const f0=cnt("fonts"),fl0=cnt("fills"),b0=cnt("borders"),x0=cnt("cellXfs");
+  const fonts=[
+    '<font><sz val="22"/><color rgb="FF000000"/><name val="方正公文小标宋"/><family val="2"/></font>',
+    '<font><sz val="12"/><color rgb="FF000000"/><name val="仿宋_GB2312"/><family val="2"/></font>',
+    '<font><b/><sz val="15"/><color rgb="FF000000"/><name val="黑体"/><family val="2"/></font>',
+    '<font><sz val="16"/><color rgb="FF000000"/><name val="仿宋_GB2312"/><family val="2"/></font>',
+    '<font><b/><sz val="16"/><color rgb="FF000000"/><name val="仿宋_GB2312"/><family val="2"/></font>'];
+  const fills=[
+    '<fill><patternFill patternType="solid"><fgColor rgb="FFEFEFEF"/><bgColor indexed="64"/></patternFill></fill>',
+    '<fill><patternFill patternType="solid"><fgColor rgb="FFDCE6F1"/><bgColor indexed="64"/></patternFill></fill>'];
+  const border='<border><left style="thin"><color rgb="FF000000"/></left><right style="thin"><color rgb="FF000000"/></right><top style="thin"><color rgb="FF000000"/></top><bottom style="thin"><color rgb="FF000000"/></bottom><diagonal/></border>';
+  const mkXf=(fid,flid,align,numFmt)=>`<xf numFmtId="${numFmt||0}" fontId="${fid}" fillId="${flid}" borderId="${b0}" xfId="0" applyNumberFormat="1" applyFont="1"${flid?" applyFill=\"1\"":""} applyBorder="1" applyAlignment="1"><alignment horizontal="${align}" vertical="center"/></xf>`;
+  /* 追加 xf 顺序：0标题 1口径行 2表头 3正文居中 4正文左对齐 5合计；其后为带原 numFmt 的文本格式正文 */
+  const xfs=[
+    mkXf(f0,0,"center"),mkXf(f0+1,0,"left"),mkXf(f0+2,fl0,"center"),
+    mkXf(f0+3,0,"center"),mkXf(f0+3,0,"left"),mkXf(f0+4,fl0+1,"center")];
+  const rep=(tag,add,total)=>{st=st.replace(new RegExp("<"+tag+' count="\\d+"'),"<"+tag+' count="'+total+'"')
+    .replace(new RegExp("</"+tag+">"),add+"</"+tag+">");};
+  /* 先读出迷你版原有 xf 的 numFmtId（身份证文本列 z="@" 会生成 numFmtId=49），补写时沿用 */
+  const numFmtCache={},oldXfNumFmt={};
+  const oldBlock=/<cellXfs count="\d+">([\s\S]*?)<\/cellXfs>/.exec(st);
+  if(oldBlock){
+    [...oldBlock[1].matchAll(/<xf\b([^>]*)>/g)].forEach((m,i)=>{
+      const nf=/numFmtId="(\d+)"/.exec(m[1]);
+      oldXfNumFmt[i]=nf?Number(nf[1]):0;
+      if(nf&&Number(nf[1])>0&&!(nf[1] in numFmtCache))numFmtCache[nf[1]]=x0+xfs.length+Object.keys(numFmtCache).length;
+    });
+  }
+  Object.keys(numFmtCache).forEach(nf=>{xfs.push(mkXf(f0+3,0,"center",nf));});
+  rep("fonts",fonts.join(""),f0+fonts.length);
+  rep("fills",fills.join(""),fl0+fills.length);
+  rep("borders",border,b0+1);
+  rep("cellXfs",xfs.join(""),x0+xfs.length);
+  stFile.data=enc.encode(st);
+  const specs=wb._subjSpecs||[];
   files.forEach(f=>{
-    if(!/^xl\/worksheets\/sheet\d+\.xml$/.test(f.name))return;
+    const sm=/^xl\/worksheets\/sheet(\d+)\.xml$/.exec(f.name);
+    if(!sm)return;
+    const sp=specs[Number(sm[1])-1]||{},opt=sp.opt||{},headRow=opt.headRow==null?2:opt.headRow;
     let xml=dec.decode(f.data);
+    xml=xml.replace(/<c r="([A-Z]+)(\d+)"([^>]*)>/g,(m,col,row,attr)=>{
+      const R=Number(row)-1,C=col.split("").reduce((a,ch)=>a*26+ch.charCodeAt(0)-64,0)-1;
+      let xf=x0+3;
+      if(R===0)xf=x0;else if(R===1)xf=x0+1;else if(R===headRow)xf=x0+2;
+      else if(opt.sumRow===R)xf=x0+5;
+      else if(opt.leftCols&&opt.leftCols.includes(C))xf=x0+4;
+      const nf=/s="(\d+)"/.exec(attr);
+      if(nf&&numFmtCache[oldXfNumFmt[Number(nf[1])]])xf=numFmtCache[oldXfNumFmt[Number(nf[1])]];
+      return `<c r="${col}${row}"${attr.replace(/\s*s="\d+"/,"")} s="${xf}">`;
+    });
     if(xml.indexOf("<sheetPr")<0)xml=xml.replace(/(<worksheet[^>]*>)/,'$1<sheetPr><pageSetUpPr fitToPage="1"/></sheetPr>');
     else if(xml.indexOf("pageSetUpPr")<0)xml=xml.replace(/(<sheetPr[^>]*>)/,'$1<pageSetUpPr fitToPage="1"/>');
     xml=xml.replace(/<sheetView([^>]*)\/>/,'<sheetView$1><pane ySplit="3" topLeftCell="A4" activePane="bottomLeft" state="frozen"/></sheetView>');
@@ -11057,25 +11086,21 @@ function subjWriteStyledXlsx(wb,fn){
 function doSubjectCountExport(date){
   const S=buildSubjectCount(date);
   if(!S)return toast("该日期无应考学生");
-  const finish=()=>{
-    const wb=XLSX.utils.book_new();
-    const title="高2025级期末试卷·作业印数统计表（应考名单）";
-    const note="统计基准日期："+S.date+"　｜　应考 "+S.total+" 人　｜　口径：异动台账回放，排除22班离校池及休学/已退学/已转校；英语不含日语，日语单列";
-    const h1=["学科","印数（人）","覆盖班级","备注"];
-    const a1=[[title],[note],h1,...S.subjects.map(x=>[x.name,x.count,x.scope,x.note]),["外语合计",S.en+S.jp,subjClsRange([1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21]),"英语＋日语"]];
-    subjDocSheet(wb,"各学科人数",a1,[18,14,24,34],{headRow:2,sumRow:a1.length-1,leftCols:[3]});
-    const h2=["班级","选科组合","应考人数",...SUBJ_DETAIL_ORDER];
-    const a2=[[title],[note],h2,...S.classes,S.totalRow];
-    subjDocSheet(wb,"分班明细",a2,[9,11,11,...SUBJ_DETAIL_ORDER.map(()=>9)],{headRow:2,sumRow:a2.length-1,filterEnd:a2.length-2});
-    const h3=["班级","姓名","学号（身份证）"];
-    const a3=[[title],[note+"　｜　日语 "+S.jp+" 人"],h3,...S.jpRows.map(x=>[x.cls+"班",x.name,x.idc])];
-    subjDocSheet(wb,"日语名单",a3,[10,14,24],{headRow:2,textFrom:2});
-    subjWriteStyledXlsx(wb,"期末试卷作业学科人数统计_截至"+S.date+".xlsx");
-    toast(`已导出学科人数表：应考 ${S.total} 人｜英语 ${S.en} 人、日语 ${S.jp} 人单列（公文格式，3 张表）`);
-    return S;
-  };
-  if(typeof XLSX!=="undefined"&&XLSX.style_version)return finish();
-  return ensureXlsxStyle().then(finish).catch(()=>{toast("公文样式库未加载，已按默认格式导出");return finish();});
+  const wb=XLSX.utils.book_new();
+  const title="高2025级期末试卷·作业印数统计表（应考名单）";
+  const note="统计基准日期："+S.date+"　｜　应考 "+S.total+" 人　｜　口径：异动台账回放，排除22班离校池及休学/已退学/已转校；英语不含日语，日语单列";
+  const h1=["学科","印数（人）","覆盖班级","备注"];
+  const a1=[[title],[note],h1,...S.subjects.map(x=>[x.name,x.count,x.scope,x.note]),["外语合计",S.en+S.jp,subjClsRange([1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21]),"英语＋日语"]];
+  subjDocSheet(wb,"各学科人数",a1,[18,14,24,34],{headRow:2,sumRow:a1.length-1,leftCols:[3]});
+  const h2=["班级","选科组合","应考人数",...SUBJ_DETAIL_ORDER];
+  const a2=[[title],[note],h2,...S.classes,S.totalRow];
+  subjDocSheet(wb,"分班明细",a2,[9,11,11,...SUBJ_DETAIL_ORDER.map(()=>9)],{headRow:2,sumRow:a2.length-1,filterEnd:a2.length-2});
+  const h3=["班级","姓名","学号（身份证）"];
+  const a3=[[title],[note+"　｜　日语 "+S.jp+" 人"],h3,...S.jpRows.map(x=>[x.cls+"班",x.name,x.idc])];
+  subjDocSheet(wb,"日语名单",a3,[10,14,24],{headRow:2,textFrom:2});
+  subjWriteStyledXlsx(wb,"期末试卷作业学科人数统计_截至"+S.date+".xlsx");
+  toast(`已导出学科人数表：应考 ${S.total} 人｜英语 ${S.en} 人、日语 ${S.jp} 人单列（公文格式，3 张表）`);
+  return S;
 }
 /* 导出面板：选基准日期（默认今天）→ 预览人数与被排除者 → 导出 */
 ACTIONS.rosterExport=()=>{
