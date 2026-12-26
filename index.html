@@ -479,7 +479,7 @@ break;case"<bookViews":;case"<bookViews>":;case"</bookViews>":break;case"<workbo
 window.ensurePptx=()=>new Promise((res,rej)=>{if(window.PptxGenJS)return res();const s=document.createElement("script");s.src="pptxgen.bundle.js";s.onload=()=>window.PptxGenJS?res():rej(new Error("组件异常"));s.onerror=()=>rej(new Error("未找到 pptxgen.bundle.js（PPT 组件需与页面同目录）"));document.head.appendChild(s);});</script>
 <script>
 "use strict";
-window.APP_VERSION="v240";
+window.APP_VERSION="v241";
 "use strict";
 /* ================= 工具 ================= */
 /* 版本号：由 build.py 注入 window.APP_VERSION，显示在顶栏标题下方 */
@@ -9125,6 +9125,7 @@ function jwElist(){
     <div class="field" style="flex:2"><label>操作</label>
       <button class="btn sm" data-act="elistRefresh">🔄 刷新预览</button>
       <button class="btn sm primary" data-act="elistExport" style="margin-left:8px">⬇️ 导出名单</button>
+      <button class="btn sm primary" data-act="elistSubjExport" style="margin-left:8px">📊 导出学科人数表</button>
       <span class="muted" style="margin-left:8px">改日期后点「刷新预览」；导出始终用当前日期</span></div></div>
     <div id="elistPrev"></div></div>`;
 }
@@ -9141,6 +9142,7 @@ function elistFill(){
 }
 ACTIONS.elistRefresh=()=>elistFill();
 ACTIONS.elistExport=()=>doRosterExport(($("#elistDate")||{}).value);
+ACTIONS.elistSubjExport=()=>doSubjectCountExport(($("#elistDate")||{}).value);
 jwElist.after=()=>{elistFill();};
 
 /* ===== v219 大型考试：按 Word 公文模板导出 + 定稿后手动写入监考台账 ===== */
@@ -10936,6 +10938,144 @@ function doRosterExport(date){
   }
   XLSX.writeFile(wb,"下次考试参考名单_截至"+P.date+".xlsx");
   toast(`已导出截至 ${P.date} 的应考名单 ${P.total} 人（考务导入格式）`+(P.missingIdc.length?`；⚠ ${P.missingIdc.length} 人缺身份证号已留空`:"")+(P.notRosterStudents.length?`；另有 ${P.notRosterStudents.length} 名未建卡学生未进名单（见「未建卡考试记录」表）`:""));
+}
+/* ================= v241 期末试卷／作业学科人数导出（公文格式） =================
+   与 buildRosterExport 同一基准日期与回放口径；英语不含日语，日语单列。 */
+const SUBJ_DETAIL_ORDER=["英语","日语","语文","数学","物理","化学","生物","历史","政治","地理"];
+const SUBJ_COUNT_ORDER=["语文","数学","英语","日语","物理","化学","生物","历史","政治","地理"];
+const SUBJ_COMBO_NAME={"物理化学生物":"物化生","物理化学地理":"物化地","历史政治地理":"历政地"};
+function subjClsRange(arr){
+  const ns=[...new Set(arr.map(Number).filter(n=>n>0))].sort((a,b)=>a-b);
+  if(!ns.length)return"—";
+  if(ns.length>=4&&ns[ns.length-1]-ns[0]+1===ns.length)return ns[0]+"–"+ns[ns.length-1]+"班";
+  return ns.join("、")+"班";
+}
+function buildSubjectCount(date){
+  const P=buildRosterExport(date);
+  if(!P||!P.total)return null;
+  const subjCls={};SUBJ_COUNT_ORDER.forEach(s=>subjCls[s]=[]);
+  const byCls={},jpRows=[];
+  P.rows.forEach(r=>{
+    const c=Number(r[2]);
+    const combo=SUBJ_COMBO_NAME[String(r[7]||"")+String(r[8]||"")+String(r[9]||"")]||"物化生";
+    const lang=r[10]==="日语"?"日语":"英语";
+    const subs=["语文","数学",lang].concat(combo==="物化生"?["物理","化学","生物"]:combo==="物化地"?["物理","化学","地理"]:["历史","政治","地理"]);
+    subs.forEach(s=>subjCls[s].push(c));
+    const x=byCls[c]||(byCls[c]={cls:c,combo:combo,total:0,英语:0,日语:0});
+    x.total++;x[lang]++;
+    SUBJ_COUNT_ORDER.forEach(s=>{if(subs.includes(s))x[s]=(x[s]||0)+1;});
+    if(lang==="日语")jpRows.push({cls:c,name:r[3]||"",idc:r[4]||""});
+  });
+  const subjects=SUBJ_COUNT_ORDER.map(s=>({name:s,count:subjCls[s].length,
+    scope:subjCls[s].length?subjClsRange(subjCls[s]):"—",
+    note:s==="英语"?"不含日语，与日语分列":s==="日语"?"单列，外语另卷":""}));
+  const cnt=s=>(subjects.find(x=>x.name===s)||{count:0}).count;
+  const classes=Object.keys(byCls).map(Number).sort((a,b)=>a-b).map(c=>{
+    const x=byCls[c];
+    return [c+"班",x.combo,x.total,...SUBJ_DETAIL_ORDER.map(s=>x[s]||0)];
+  });
+  const totalRow=["合计","—",P.total,...SUBJ_DETAIL_ORDER.map(cnt)];
+  return {date:P.date,total:P.total,subjects,classes,totalRow,jpRows,
+    en:cnt("英语"),jp:cnt("日语"),excluded:P.excluded.length,leaked:P.leaked.length};
+}
+/* 公文格式工作表：方正公文小标宋二号大标题＋黑体小三表头＋仿宋_GB2312三号正文＋细实线＋横向A4一页宽 */
+function subjDocSheet(wb,name,aoa,widths,opt){
+  opt=opt||{};
+  const ws=XLSX.utils.aoa_to_sheet(aoa);
+  ws["!cols"]=widths.map(w=>({wch:w}));
+  ws["!rows"]=aoa.map((r,i)=>({hpt:i===0?34:i===1?22:(i===opt.headRow||i===opt.sumRow)?28:26}));
+  ws["!merges"]=[{s:{r:0,c:0},e:{r:0,c:widths.length-1}},{s:{r:1,c:0},e:{r:1,c:widths.length-1}}];
+  ws["!margins"]={left:0.39,right:0.39,top:0.59,bottom:0.59,header:0.31,footer:0.31};
+  ws["!pageSetup"]={paperSize:9,orientation:"landscape",fitToWidth:1,fitToHeight:0};
+  ws["!freeze"]={xSplit:0,ySplit:(opt.headRow||2)+1,topLeftCell:"A"+((opt.headRow||2)+2),activePane:"bottomLeft",state:"frozen"};
+  if(opt.filterEnd!=null)ws["!autofilter"]={ref:XLSX.utils.encode_range({s:{r:opt.headRow,c:0},e:{r:opt.filterEnd,c:widths.length-1}})};
+  const thin={style:"thin",color:{rgb:"000000"}};
+  const F_TITLE={name:"方正公文小标宋",sz:22},F_NOTE={name:"仿宋_GB2312",sz:12},
+    F_HEAD={name:"黑体",sz:15,bold:true},F_BODY={name:"仿宋_GB2312",sz:16},
+    F_SUM={name:"仿宋_GB2312",sz:16,bold:true};
+  if(ws["!ref"]){
+    const rg=XLSX.utils.decode_range(ws["!ref"]);
+    for(let R=rg.s.r;R<=rg.e.r;R++)for(let C=rg.s.c;C<=rg.e.c;C++){
+      const cell=ws[XLSX.utils.encode_cell({r:R,c:C})];if(!cell)continue;
+      const st={border:{top:thin,bottom:thin,left:thin,right:thin},alignment:{vertical:"center",horizontal:"center"}};
+      if(R===0)st.font=F_TITLE;
+      else if(R===1){st.font=F_NOTE;st.alignment={vertical:"center",horizontal:"left"};}
+      else if(R===opt.headRow){st.font=F_HEAD;st.fill={fgColor:{rgb:"EFEFEF"}};}
+      else if(opt.sumRow===R){st.font=F_SUM;st.fill={fgColor:{rgb:"DCE6F1"}};}
+      else{
+        st.font=F_BODY;
+        if(opt.leftCols&&opt.leftCols.includes(C))st.alignment={vertical:"center",horizontal:"left"};
+      }
+      if(opt.textFrom!=null&&R>1&&C>=opt.textFrom&&cell.v)cell.z="@";
+      cell.s=st;
+    }
+  }
+  XLSX.utils.book_append_sheet(wb,ws,name);
+  return ws;
+}
+/* 按需加载样式版 XLSX（xlsx-js-style 1.2.0，xlsx.full.bundle.js）；
+   日常瘦身版 xlsx.mini.min.js 不写单元格样式，公文格式字体/边框必须走样式版 */
+function ensureXlsxStyle(){
+  if(typeof XLSX!=="undefined"&&XLSX.style_version)return Promise.resolve();
+  return new Promise((res,rej)=>{
+    const s=document.createElement("script");s.src="xlsx.full.bundle.js";
+    s.onload=()=>(typeof XLSX!=="undefined"&&XLSX.style_version)?res():rej(new Error("样式版 XLSX 未就绪"));
+    s.onerror=()=>rej(new Error("样式版 XLSX 加载失败"));
+    document.head.appendChild(s);
+  });
+}
+/* 样式版 XLSX 写出器不写 pageSetup/冻结窗格，按 v218 ZIP 存储打包补写打印与冻结 XML，
+   保证横向 A4 缩放到一页宽、前 3 行冻结在 WPS/Excel 中真实生效 */
+function subjWriteStyledXlsx(wb,fn){
+  const raw=new Uint8Array(XLSX.write(wb,{bookType:"xlsx",type:"array",compression:false}));
+  const dv=new DataView(raw.buffer,raw.byteOffset,raw.byteLength),dec=new TextDecoder(),enc=new TextEncoder();
+  const files=[];
+  for(let i=0;i+30<raw.length;i++){
+    if(dv.getUint32(i,true)!==0x04034b50)continue;
+    const method=dv.getUint16(i+8,true),csz=dv.getUint32(i+18,true);
+    const nl=dv.getUint16(i+26,true),el=dv.getUint16(i+28,true);
+    const name=dec.decode(raw.slice(i+30,i+30+nl));
+    const data=raw.slice(i+30+nl+el,i+30+nl+el+csz);
+    files.push({name,data:method===0?data.slice():new Uint8Array(0)});
+  }
+  files.forEach(f=>{
+    if(!/^xl\/worksheets\/sheet\d+\.xml$/.test(f.name))return;
+    let xml=dec.decode(f.data);
+    if(xml.indexOf("<sheetPr")<0)xml=xml.replace(/(<worksheet[^>]*>)/,'$1<sheetPr><pageSetUpPr fitToPage="1"/></sheetPr>');
+    else if(xml.indexOf("pageSetUpPr")<0)xml=xml.replace(/(<sheetPr[^>]*>)/,'$1<pageSetUpPr fitToPage="1"/>');
+    xml=xml.replace(/<sheetView([^>]*)\/>/,'<sheetView$1><pane ySplit="3" topLeftCell="A4" activePane="bottomLeft" state="frozen"/></sheetView>');
+    if(xml.indexOf("<pane")<0&&xml.indexOf("<sheetViews")>=0)xml=xml.replace(/<sheetViews>/,'<sheetViews><sheetView workbookViewId="0"><pane ySplit="3" topLeftCell="A4" activePane="bottomLeft" state="frozen"/></sheetView>');
+    if(xml.indexOf("<pageSetup")<0)xml=xml.replace(/<\/worksheet>/,'<pageSetup paperSize="9" orientation="landscape" fitToWidth="1" fitToHeight="0"/></worksheet>');
+    f.data=enc.encode(xml);
+  });
+  const blob=invigZipStore(files);
+  const a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download=fn;a.click();
+  setTimeout(()=>URL.revokeObjectURL(a.href),5000);
+  window.__lastSubjXlsx=files;window.__lastSubjWb=wb;window.__lastSubjFile=fn;
+  return blob;
+}
+function doSubjectCountExport(date){
+  const S=buildSubjectCount(date);
+  if(!S)return toast("该日期无应考学生");
+  const finish=()=>{
+    const wb=XLSX.utils.book_new();
+    const title="高2025级期末试卷·作业印数统计表（应考名单）";
+    const note="统计基准日期："+S.date+"　｜　应考 "+S.total+" 人　｜　口径：异动台账回放，排除22班离校池及休学/已退学/已转校；英语不含日语，日语单列";
+    const h1=["学科","印数（人）","覆盖班级","备注"];
+    const a1=[[title],[note],h1,...S.subjects.map(x=>[x.name,x.count,x.scope,x.note]),["外语合计",S.en+S.jp,subjClsRange([1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21]),"英语＋日语"]];
+    subjDocSheet(wb,"各学科人数",a1,[18,14,24,34],{headRow:2,sumRow:a1.length-1,leftCols:[3]});
+    const h2=["班级","选科组合","应考人数",...SUBJ_DETAIL_ORDER];
+    const a2=[[title],[note],h2,...S.classes,S.totalRow];
+    subjDocSheet(wb,"分班明细",a2,[9,11,11,...SUBJ_DETAIL_ORDER.map(()=>9)],{headRow:2,sumRow:a2.length-1,filterEnd:a2.length-2});
+    const h3=["班级","姓名","学号（身份证）"];
+    const a3=[[title],[note+"　｜　日语 "+S.jp+" 人"],h3,...S.jpRows.map(x=>[x.cls+"班",x.name,x.idc])];
+    subjDocSheet(wb,"日语名单",a3,[10,14,24],{headRow:2,textFrom:2});
+    subjWriteStyledXlsx(wb,"期末试卷作业学科人数统计_截至"+S.date+".xlsx");
+    toast(`已导出学科人数表：应考 ${S.total} 人｜英语 ${S.en} 人、日语 ${S.jp} 人单列（公文格式，3 张表）`);
+    return S;
+  };
+  if(typeof XLSX!=="undefined"&&XLSX.style_version)return finish();
+  return ensureXlsxStyle().then(finish).catch(()=>{toast("公文样式库未加载，已按默认格式导出");return finish();});
 }
 /* 导出面板：选基准日期（默认今天）→ 预览人数与被排除者 → 导出 */
 ACTIONS.rosterExport=()=>{
