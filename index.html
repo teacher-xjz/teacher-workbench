@@ -479,7 +479,7 @@ break;case"<bookViews":;case"<bookViews>":;case"</bookViews>":break;case"<workbo
 window.ensurePptx=()=>new Promise((res,rej)=>{if(window.PptxGenJS)return res();const s=document.createElement("script");s.src="pptxgen.bundle.js";s.onload=()=>window.PptxGenJS?res():rej(new Error("组件异常"));s.onerror=()=>rej(new Error("未找到 pptxgen.bundle.js（PPT 组件需与页面同目录）"));document.head.appendChild(s);});</script>
 <script>
 "use strict";
-window.APP_VERSION="v242";
+window.APP_VERSION="v243";
 "use strict";
 /* ================= 工具 ================= */
 /* 版本号：由 build.py 注入 window.APP_VERSION，显示在顶栏标题下方 */
@@ -10979,7 +10979,7 @@ function buildSubjectCount(date){
   return {date:P.date,total:P.total,subjects,classes,totalRow,jpRows,
     en:cnt("英语"),jp:cnt("日语"),excluded:P.excluded.length,leaked:P.leaked.length};
 }
-/* 公文格式工作表：方正公文小标宋二号大标题＋黑体小三表头＋仿宋_GB2312三号正文＋细实线＋横向A4一页宽。
+/* 公文格式工作表：方正小标宋简体二号大标题＋黑体小三表头（标题/表头不加粗）＋仿宋_GB2312三号正文＋细实线＋横向A4一页宽。
    v242：样式改为 ZIP 字节层补写，不依赖运行时加载 876KB 样式版 XLSX（杜绝「⏳ 处理中…」卡住） */
 function subjDocSheet(wb,name,aoa,widths,opt){
   opt=opt||{};
@@ -11022,9 +11022,9 @@ function subjWriteStyledXlsx(wb,fn){
   const cnt=tag=>{const m=st.match(new RegExp("<"+tag+' count="(\\d+)"'));return m?Number(m[1]):0;};
   const f0=cnt("fonts"),fl0=cnt("fills"),b0=cnt("borders"),x0=cnt("cellXfs");
   const fonts=[
-    '<font><sz val="22"/><color rgb="FF000000"/><name val="方正公文小标宋"/><family val="2"/></font>',
+    '<font><sz val="22"/><color rgb="FF000000"/><name val="方正小标宋简体"/><family val="2"/></font>',
     '<font><sz val="12"/><color rgb="FF000000"/><name val="仿宋_GB2312"/><family val="2"/></font>',
-    '<font><b/><sz val="15"/><color rgb="FF000000"/><name val="黑体"/><family val="2"/></font>',
+    '<font><sz val="15"/><color rgb="FF000000"/><name val="黑体"/><family val="2"/></font>',
     '<font><sz val="16"/><color rgb="FF000000"/><name val="仿宋_GB2312"/><family val="2"/></font>',
     '<font><b/><sz val="16"/><color rgb="FF000000"/><name val="仿宋_GB2312"/><family val="2"/></font>'];
   const fills=[
@@ -12314,7 +12314,7 @@ const TPROF_KEY="teacherProfiles";
 const TPROF_RECENT="tprofRecent";
 const TPROF_QUIT_SEED={"秦仕武":"已离职"};
 let _tprofTap={id:"",n:0,t:0};
-let _tprofPerfOpen=false;
+let _tprofPerfOpen=false,_tprofPerfT=null;
 
 function tprofRows(){
   const c=metaGet(TPROF_KEY);
@@ -12393,9 +12393,54 @@ function tprofSubjList(){
   return [...new Set(tprofRows().map(t=>String(t.subj||"").trim()).filter(Boolean))]
     .sort((a,b)=>WORKLOAD_GAOKAO.indexOf(a)-WORKLOAD_GAOKAO.indexOf(b)||natKey(a).localeCompare(natKey(b),"zh-CN"));
 }
-/* 教学表现：按教师对比口径（考试 × 所教班级）实算，仅在三连点展开时调用 */
+/* 教学表现：按教师对比口径（考试 × 所教班级）实算，仅在三连点展开时调用。
+   v243：纯内联 SVG 趋势图＋年级基线＋按考试分组小卡＋原始长表折叠，零外部图表库 */
+const TPROF_PERF_METRICS={
+  avg:{label:"均分",v:x=>x.avg,g:g=>g&&g.avg,fmt:v=>fmtN(v)},
+  diff:{label:"与年级差",v:x=>x.d,g:()=>0,fmt:v=>(v>=0?"+":"")+fmtN(v)},
+  pass:{label:"本科率",v:x=>x.pass,g:g=>g&&g.pass,fmt:v=>fmtN(v)+"%"},
+  exc:{label:"特控率",v:x=>x.exc,g:g=>g&&g.exc,fmt:v=>fmtN(v)+"%"}
+};
+const TPROF_PERF_COLORS=["#2563eb","#0d9488","#d97706","#7c3aed","#dc2626","#0891b2","#be185d","#4d7c0f"];
+function tprofPerfSvg(groups,clsList,metric){
+  const M=TPROF_PERF_METRICS[metric]||TPROF_PERF_METRICS.avg;
+  const W=720,H=206,L=46,R=20,T=22,B=34,iw=W-L-R,ih=H-T-B;
+  const pts=(g,c)=>{const x=g.items.find(it=>it.cls===c);return x?M.v(x):null;};
+  const base=groups.map(g=>M.g(g.g));
+  const vals=[...groups.flatMap(g=>clsList.map(c=>pts(g,c))),...base].filter(v=>v!=null&&isFinite(v));
+  if(!vals.length)return "";
+  let lo=Math.min(...vals),hi=Math.max(...vals);
+  if(hi-lo<1){lo-=1;hi+=1;}else{const pad=(hi-lo)*.12;lo-=pad;hi+=pad;}
+  const xx=i=>groups.length<2?L+iw/2:L+iw*i/(groups.length-1);
+  const yy=v=>T+ih-(v-lo)/(hi-lo)*ih;
+  const shortName=s=>{const t=String(s||"考试").replace(/^高2025级/,"");return t.length>9?t.slice(0,9)+"…":t;};
+  let svg=`<svg viewBox="0 0 ${W} ${H}" width="100%" style="display:block;max-height:220px" role="img" aria-label="教学表现趋势图（含年级基线）">`;
+  for(let k=0;k<=3;k++){
+    const v=lo+(hi-lo)*k/3,y=yy(v);
+    svg+=`<line x1="${L}" y1="${y.toFixed(1)}" x2="${W-R}" y2="${y.toFixed(1)}" stroke="#e2e8f0" stroke-width="1"/>`+
+      `<text x="${L-6}" y="${(y+3.5).toFixed(1)}" text-anchor="end" font-size="10" fill="#94a3b8">${esc(fmtN(v,metric==="avg"?0:1))}</text>`;
+  }
+  const bp=groups.map((g,i)=>base[i]==null?null:`${xx(i).toFixed(1)},${yy(base[i]).toFixed(1)}`).filter(Boolean);
+  if(bp.length>=2){
+    svg+=`<polyline class="tprofBaseLine" points="${bp.join(" ")}" fill="none" stroke="#94a3b8" stroke-width="1.8" stroke-dasharray="6 4"/>`+
+      `<text x="${W-R}" y="${(yy(base[base.length-1])-5).toFixed(1)}" text-anchor="end" font-size="10" fill="#64748b">年级基线 ${esc(M.fmt(base[base.length-1]))}</text>`;
+  }else if(bp.length===1){
+    const by=Number(bp[0].split(",")[1]);
+    svg+=`<line class="tprofBaseLine" x1="${L}" y1="${by}" x2="${W-R}" y2="${by}" stroke="#94a3b8" stroke-width="1.8" stroke-dasharray="6 4"/>`+
+      `<text x="${W-R}" y="${(by-5).toFixed(1)}" text-anchor="end" font-size="10" fill="#64748b">年级基线 ${esc(M.fmt(base[base.length-1]))}</text>`;
+  }
+  clsList.forEach((c,ci)=>{
+    const col=TPROF_PERF_COLORS[ci%TPROF_PERF_COLORS.length];
+    const seg=groups.map((g,i)=>{const v=pts(g,c);return v==null?null:{x:xx(i),y:yy(v),v,g};}).filter(Boolean);
+    if(seg.length>1)svg+=`<polyline class="tprofClsLine" points="${seg.map(p=>p.x.toFixed(1)+","+p.y.toFixed(1)).join(" ")}" fill="none" stroke="${col}" stroke-width="2.1" stroke-linejoin="round"/>`;
+    seg.forEach(p=>{svg+=`<circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="3.2" fill="${col}" stroke="#fff" stroke-width="1">`+
+      `<title>${esc(c)}班 · ${esc(shortName(p.g.exam))}：${esc(M.fmt(p.v))}</title></circle>`;});
+  });
+  groups.forEach((g,i)=>{svg+=`<text x="${xx(i).toFixed(1)}" y="${H-11}" text-anchor="middle" font-size="10" fill="#64748b">${esc(shortName(g.exam))}</text>`;});
+  return svg+"</svg>";
+}
 function tprofPerfHtml(t,link){
-  const exams=examsSorted().slice().reverse();
+  const exams=examsSorted();
   const out=[];
   exams.forEach(ex=>{
     (ex.subjects||[]).forEach(subj=>{
@@ -12412,24 +12457,58 @@ function tprofPerfHtml(t,link){
     const hint=link.quit?"已离职，无本场教学数据":(link.leaveNow.length?"请假期间无本人授课记录":"暂无可按「教师对比」口径实算的教学表现（需有考试与该科任课对照）");
     return `<div class="empty" style="padding:12px"><div class="big">📄</div>${esc(hint)}</div>`;
   }
-  const prev={};
-  return `<div style="font-size:12.5px;font-weight:600;margin-bottom:6px">教学表现（教师对比 · 考试 × 所教班级实算）</div>
-    <div style="overflow:auto"><table style="width:100%;border-collapse:collapse;font-size:12.5px">
+  const metric=TPROF_PERF_METRICS[State.tprofPerfMetric]?State.tprofPerfMetric:"avg";
+  const M=TPROF_PERF_METRICS[metric],prev={};
+  /* 考试时间正序分组：每场考试只写一次名字 */
+  const groups=[],gmap={};
+  out.forEach(x=>{
+    const key=x.exam+"|"+x.date;
+    let g=gmap[key];
+    if(!g){g=gmap[key]={exam:x.exam,date:x.date,g:x.g,items:[]};groups.push(g);}
+    let trend="—",tc="#94a3b8",k=String(x.cls);
+    if(prev[k]!=null&&x.avg!=null){const df=x.avg-prev[k];
+      if(Math.abs(df)>0.01){trend=(df>0?"↑":"↓")+fmtN(Math.abs(df));tc=df>0?"#16a34a":"#dc2626";}}
+    if(x.avg!=null)prev[k]=x.avg;
+    g.items.push(Object.assign({},x,{trend,tc}));
+  });
+  const clsList=[...new Set(out.map(x=>String(x.cls)))].sort((a,b)=>natKey(a).localeCompare(natKey(b),"zh-CN"));
+  const svg=tprofPerfSvg(groups,clsList,metric);
+  const cards=groups.map(g=>`<div style="margin-top:8px">
+      <div style="font-size:12px;font-weight:600;color:#334155;margin-bottom:5px">${esc(g.exam)}${g.date?` <span class="muted" style="font-weight:400">· ${esc(g.date)}</span>`:""}</div>
+      <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(158px,1fr));gap:6px">
+        ${g.items.map(x=>{
+          const pc=typeof profPillCls==="function"?profPillCls(x.avg,x.g&&x.g.avg!=null?x.g.avg:null):"";
+          const v=M.v(x);
+          return `<div style="background:#fff;border:1px solid #e2e8f0;border-radius:7px;padding:6px 9px;font-size:12px">
+            <div style="display:flex;align-items:center;gap:5px"><b>${esc(x.cls)}班</b><span style="margin-left:auto;color:${x.tc}">${esc(x.trend)}</span></div>
+            <div style="margin-top:3px;font-size:15px;font-weight:600">${v==null?"—":(metric==="avg"&&pc?`<span class="prof-pill ${pc}">${esc(M.fmt(v))}</span>`:esc(M.fmt(v)))}
+              <span class="muted" style="font-size:11px;font-weight:400">${esc(M.label)}</span></div>
+            <div style="margin-top:2px;font-size:11px;color:#64748b;white-space:nowrap">年级差 <span class="${x.d!=null?(x.d>=0?"diff-pos":"diff-neg"):""}">${x.d!=null?(x.d>=0?"+":"")+fmtN(x.d):"—"}</span> · 本科 ${x.pass==null?"—":esc(fmtN(x.pass))+"%"} · 特控 ${x.exc==null?"—":esc(fmtN(x.exc))+"%"}</div>
+          </div>`;
+        }).join("")}
+      </div></div>`).join("");
+  return `<div style="font-size:12.5px;font-weight:600;margin-bottom:6px;display:flex;align-items:center;gap:6px;flex-wrap:wrap">教学表现（教师对比 · 考试 × 所教班级实算）
+      <span style="flex:1"></span><span style="display:inline-flex;gap:3px">${Object.entries(TPROF_PERF_METRICS).map(([k,m])=>
+        `<button class="btn sm${metric===k?" primary":""}" data-act="tprofPerfMetric" data-m="${k}">${esc(m.label)}</button>`).join("")}</span></div>
+    <div style="background:#fff;border:1px solid #e2e8f0;border-radius:8px;padding:8px 8px 4px">${svg}
+      <div style="display:flex;flex-wrap:wrap;gap:10px;font-size:11px;color:#64748b;padding:2px 6px 6px">
+        ${clsList.map((c,ci)=>`<span><i style="display:inline-block;width:9px;height:9px;border-radius:50%;background:${TPROF_PERF_COLORS[ci%TPROF_PERF_COLORS.length]};margin-right:4px"></i>${esc(c)}班</span>`).join("")}
+        <span><i style="display:inline-block;width:14px;height:0;border-top:2px dashed #94a3b8;vertical-align:middle;margin-right:4px"></i>年级基线（${esc(M.label)}）</span>
+      </div></div>
+    ${cards}
+    <details style="margin-top:8px"><summary style="cursor:pointer;font-size:12px;color:#2563eb">查看逐行明细（${out.length} 行）</summary>
+    <div style="overflow:auto;margin-top:6px"><table style="width:100%;border-collapse:collapse;font-size:12.5px">
       <thead><tr><th style="text-align:left;font-weight:500;color:#64748b;padding:4px;border-bottom:1px solid #e2e8f0">考试</th><th style="font-weight:500;color:#64748b;padding:4px;border-bottom:1px solid #e2e8f0">班级</th><th style="font-weight:500;color:#64748b;padding:4px;border-bottom:1px solid #e2e8f0">人数</th><th style="font-weight:500;color:#64748b;padding:4px;border-bottom:1px solid #e2e8f0">均分</th><th style="font-weight:500;color:#64748b;padding:4px;border-bottom:1px solid #e2e8f0">与年级差</th><th style="font-weight:500;color:#64748b;padding:4px;border-bottom:1px solid #e2e8f0">本科率</th><th style="font-weight:500;color:#64748b;padding:4px;border-bottom:1px solid #e2e8f0">特控率</th><th style="font-weight:500;color:#64748b;padding:4px;border-bottom:1px solid #e2e8f0">趋势</th></tr></thead>
       <tbody>${out.map(x=>{
-        let trend="—",tc="#94a3b8",k=x.exam+"|"+x.cls;
-        if(prev[k]!=null&&x.avg!=null){const df=x.avg-prev[k];
-          if(Math.abs(df)>0.01){trend=(df>0?"↑":"↓")+fmtN(Math.abs(df));tc=df>0?"#16a34a":"#dc2626";}}
-        if(x.avg!=null)prev[k]=x.avg;
         const pc=typeof profPillCls==="function"?profPillCls(x.avg,x.g&&x.g.avg!=null?x.g.avg:null):"";
         return `<tr><td style="padding:4px;border-bottom:1px solid #f1f5f9">${esc(x.exam)}</td><td class="ctr" style="padding:4px;border-bottom:1px solid #f1f5f9">${esc(x.cls)}班</td><td class="ctr" style="padding:4px;border-bottom:1px solid #f1f5f9">${x.n}</td>
           <td class="ctr" style="padding:4px;border-bottom:1px solid #f1f5f9">${pc?`<span class="prof-pill ${pc}">${esc(fmtN(x.avg))}</span>`:esc(fmtN(x.avg))}</td>
           <td class="ctr ${x.d!=null?(x.d>=0?"diff-pos":"diff-neg"):""}" style="padding:4px;border-bottom:1px solid #f1f5f9">${x.d!=null?(x.d>=0?"+":"")+fmtN(x.d):"—"}</td>
           <td class="ctr" style="padding:4px;border-bottom:1px solid #f1f5f9">${rateStr(x.pass,x.passYes,x.n)}</td>
           <td class="ctr" style="padding:4px;border-bottom:1px solid #f1f5f9">${rateStr(x.exc,x.excYes,x.n)}</td>
-          <td class="ctr" style="padding:4px;border-bottom:1px solid #f1f5f9;color:${tc}">${trend}</td></tr>`;
-      }).join("")}</tbody></table></div>
-      <div class="muted" style="font-size:11.5px;margin-top:5px">色块＝均分与该科年级均分之差（沿用学生档案卡五档口径）；↑ 进步绿、↓ 退步红 · 本区不随卡片打印输出</div>`;
+          <td class="ctr" style="padding:4px;border-bottom:1px solid #f1f5f9;color:${x.tc}">${x.trend}</td></tr>`;
+      }).join("")}</tbody></table></div></details>
+      <div class="muted" style="font-size:11.5px;margin-top:5px">灰色虚线＝该科年级基线（均分/本科率/特控率，与年级差取 0 线）；色块＝均分与该科年级均分之差（沿用学生档案卡五档口径）；↑ 进步绿、↓ 退步红 · 本区不随卡片打印输出</div>`;
 }
 function tprofTag(txt,cls){
   const bg=cls==="green"?"#f0fdf4;color:#15803d;border:1px solid #bbf7d0":cls==="blue"?"#eff6ff;color:#1d4ed8;border:1px solid #bfdbfe":cls==="amber"?"#fffbeb;color:#b45309;border:1px solid #fde68a":"#f8fafc;color:#475569;border:1px solid #e2e8f0";
@@ -12547,16 +12626,25 @@ ACTIONS.tprofNameTap=()=>{
   _tprofTap={id:"",n:0,t:0};
   const box=document.getElementById("tprofPerf");
   if(!box)return;
-  if(_tprofPerfOpen){box.style.display="none";box.innerHTML="";_tprofPerfOpen=false;return;}
+  if(_tprofPerfOpen){box.style.display="none";box.innerHTML="";_tprofPerfOpen=false;_tprofPerfT=null;return;}
   const t=tprofRows().find(x=>tprofKeyOf(x)===State.tprofSel)
     ||(tprofMatched().length===1?tprofMatched()[0]:null);
   if(!t)return;
+  _tprofPerfT=t;
   box.innerHTML=tprofPerfHtml(t,tprofLink(t));
   box.style.display="block";_tprofPerfOpen=true;
 };
+ACTIONS.tprofPerfMetric=(m)=>{
+  if(!TPROF_PERF_METRICS[m])return;
+  State.tprofPerfMetric=m;
+  const box=document.getElementById("tprofPerf");if(!box||!_tprofPerfOpen)return;
+  const t=_tprofPerfT||tprofRows().find(x=>tprofKeyOf(x)===State.tprofSel)
+    ||(tprofMatched().length===1?tprofMatched()[0]:null);
+  if(t)box.innerHTML=tprofPerfHtml(t,tprofLink(t));
+};
 ACTIONS.tprofPick=(id)=>{
   if(!id)return;
-  _tprofPerfOpen=false;_tprofTap={id:"",n:0,t:0};
+  _tprofPerfOpen=false;_tprofPerfT=null;_tprofTap={id:"",n:0,t:0};
   tprofRemember(id);State.tprofSel=id;State.tprofQ="";renderKeep();
   setTimeout(()=>{const c=document.getElementById("tprofCard");if(c&&c.scrollIntoView)c.scrollIntoView({behavior:"smooth",block:"start"});},60);
 };
