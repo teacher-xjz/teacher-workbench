@@ -479,7 +479,7 @@ break;case"<bookViews":;case"<bookViews>":;case"</bookViews>":break;case"<workbo
 window.ensurePptx=()=>new Promise((res,rej)=>{if(window.PptxGenJS)return res();const s=document.createElement("script");s.src="pptxgen.bundle.js";s.onload=()=>window.PptxGenJS?res():rej(new Error("组件异常"));s.onerror=()=>rej(new Error("未找到 pptxgen.bundle.js（PPT 组件需与页面同目录）"));document.head.appendChild(s);});</script>
 <script>
 "use strict";
-window.APP_VERSION="v243";
+window.APP_VERSION="v244";
 "use strict";
 /* ================= 工具 ================= */
 /* 版本号：由 build.py 注入 window.APP_VERSION，显示在顶栏标题下方 */
@@ -12489,7 +12489,7 @@ function tprofPerfHtml(t,link){
       </div></div>`).join("");
   return `<div style="font-size:12.5px;font-weight:600;margin-bottom:6px;display:flex;align-items:center;gap:6px;flex-wrap:wrap">教学表现（教师对比 · 考试 × 所教班级实算）
       <span style="flex:1"></span><span style="display:inline-flex;gap:3px">${Object.entries(TPROF_PERF_METRICS).map(([k,m])=>
-        `<button class="btn sm${metric===k?" primary":""}" data-act="tprofPerfMetric" data-m="${k}">${esc(m.label)}</button>`).join("")}</span></div>
+        `<button class="btn sm${metric===k?" primary":""}" data-act="tprofPerfMetric" data-id="${k}" data-m="${k}">${esc(m.label)}</button>`).join("")}</span></div>
     <div style="background:#fff;border:1px solid #e2e8f0;border-radius:8px;padding:8px 8px 4px">${svg}
       <div style="display:flex;flex-wrap:wrap;gap:10px;font-size:11px;color:#64748b;padding:2px 6px 6px">
         ${clsList.map((c,ci)=>`<span><i style="display:inline-block;width:9px;height:9px;border-radius:50%;background:${TPROF_PERF_COLORS[ci%TPROF_PERF_COLORS.length]};margin-right:4px"></i>${esc(c)}班</span>`).join("")}
@@ -12634,7 +12634,8 @@ ACTIONS.tprofNameTap=()=>{
   box.innerHTML=tprofPerfHtml(t,tprofLink(t));
   box.style.display="block";_tprofPerfOpen=true;
 };
-ACTIONS.tprofPerfMetric=(m)=>{
+ACTIONS.tprofPerfMetric=(m,el)=>{
+  m=m||(el&&el.dataset&&el.dataset.m)||"";
   if(!TPROF_PERF_METRICS[m])return;
   State.tprofPerfMetric=m;
   const box=document.getElementById("tprofPerf");if(!box||!_tprofPerfOpen)return;
