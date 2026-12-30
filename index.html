@@ -479,7 +479,7 @@ break;case"<bookViews":;case"<bookViews>":;case"</bookViews>":break;case"<workbo
 window.ensurePptx=()=>new Promise((res,rej)=>{if(window.PptxGenJS)return res();const s=document.createElement("script");s.src="pptxgen.bundle.js";s.onload=()=>window.PptxGenJS?res():rej(new Error("组件异常"));s.onerror=()=>rej(new Error("未找到 pptxgen.bundle.js（PPT 组件需与页面同目录）"));document.head.appendChild(s);});</script>
 <script>
 "use strict";
-window.APP_VERSION="v246";
+window.APP_VERSION="v247";
 "use strict";
 /* ================= 工具 ================= */
 /* 版本号：由 build.py 注入 window.APP_VERSION，显示在顶栏标题下方 */
@@ -13156,10 +13156,10 @@ function invigFinalPlan(opts){
   });
   return p;
 }
-/* v246 节奏口径：一轮固定 6 个科目格（含合班格，覆盖高考九科），按节奏拆到各周 */
+/* v247 节奏口径：一周原样保留 3×2；二/三周按「周段（列）× 时段（行）」网格 */
 function invigPaceRule(){
   const p=invigPace();
-  return ["","一周一轮：<b>一次考完 6 个科目格（3 段 × 左右 2 栏）</b>","二周一轮：<b>每周考 3 个科目格（左栏第1周 / 右栏第2周）</b>","三周一轮：<b>每周考 2 个科目格（每行对应 1 周）</b>"][p]||"";
+  return ["","一周一轮：<b>一次考完 6 个科目格（3 段 × 左右 2 栏）</b>","二周一轮：<b>每周考 3 个科目格（2 周段 × 3 时段）</b>","三周一轮：<b>每周考 2 个科目格（3 周段 × 2 时段）</b>"][p]||"";
 }
 function invigBanner(){
   const ex=invigExempt(),c=invigCfg(),ds=invigRoundDates();
@@ -13449,7 +13449,11 @@ function invigPrintRound(round){
   const cfg=invigCfg(),g=invigFinalPlan().rounds[round-1];if(!g)return "";
   const ds=typeof invigRoundDates==="function"?invigRoundDates():[];
   const CN=["一","二","三","四","五","六","七","八"];
-  const subj=typeof invigSubjWithWeek==="function"?invigSubjWithWeek(round):(typeof invigSubjTimes==="function"?invigSubjTimes(round):[["",""],["",""],["",""]]);
+  const pace=typeof invigPace==="function"?invigPace():2;
+  const grid=(pace>1&&typeof invigPaceGrid==="function")?invigPaceGrid(pace,round):null;
+  const subj=grid?grid.cells:(typeof invigSubjWithWeek==="function"?invigSubjWithWeek(round):(typeof invigSubjTimes==="function"?invigSubjTimes(round):[["",""],["",""],["",""]]));
+  const nW=grid?grid.cols.length:2;
+  const wCls=nW===2?11:9,wTch=Math.round((100/nW-wCls)*10)/10;
   const ttl=(typeof invigDateLabel==="function"&&ds[round-1])
     ?((round<=4?"周练第":"第")+(CN[round-1]||round)+"轮  "+invigDateLabel(ds[round-1]))
     :((cfg.exam||"周练")+"第"+round+"轮");
@@ -13463,13 +13467,14 @@ function invigPrintRound(round){
 #printSheet .ipttl2{font-size:15pt;font-weight:700;text-align:center;margin:0 0 2mm;letter-spacing:2px}
 </style>`;
   let h=css+`<div class="ipttl2">高2025级周练值守安排表</div>`;
-  h+=`<table class="ps iptpl"><colgroup><col style="width:11%"><col style="width:39%"><col style="width:11%"><col style="width:39%"></colgroup><tbody>`;
-  h+=`<tr><td class="iptitle" colspan="4">${esc(ttl)}</td></tr>`;
-  subj.forEach(pr=>{h+=`<tr><td class="ipsesub" colspan="2">${esc(pr[0]||"")}</td><td class="ipsesub" colspan="2">${esc(pr[1]||"")}</td></tr>`;});
-  if(round>=5)h+=`<tr><th class="iphead">班级</th><th class="iphead">值守教师</th><th class="iphead">班级</th><th class="iphead">值守教师</th></tr>`;
+  const colgroup=Array.from({length:nW},()=>`<col style="width:${wCls}%"><col style="width:${wTch}%">`).join("");
+  h+=`<table class="ps iptpl"><colgroup>${colgroup}</colgroup><tbody>`;
+  h+=`<tr><td class="iptitle" colspan="${nW*2}">${esc(ttl)}</td></tr>`;
+  subj.forEach(pr=>{h+=`<tr>${Array.from({length:nW},(_,k)=>`<td class="ipsesub" colspan="2">${esc(pr[k]||"")}</td>`).join("")}</tr>`;});
+  if(round>=5)h+=`<tr>${Array.from({length:nW},()=>'<th class="iphead">班级</th><th class="iphead">值守教师</th>').join("")}</tr>`;
   for(let i=0;i<21;i++){
     const r=rows[i],cls=((r&&r.cls!=null?String(r.cls):String(i+1)).replace(/班$/,""))+"班",t=(r&&r.teacher)||"";
-    h+=`<tr><td class="iprow">${esc(cls)}</td><td class="iprow">${esc(t)}</td><td class="iprow">${esc(cls)}</td><td class="iprow">${esc(t)}</td></tr>`;
+    h+=`<tr>${Array.from({length:nW},()=>`<td class="iprow">${esc(cls)}</td><td class="iprow">${esc(t)}</td>`).join("")}</tr>`;
   }
   h+=`</tbody></table>`;
   return h;
@@ -13586,6 +13591,7 @@ function invigZipStore(files){
   return new Blob([...out,...cd,eo],{type:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"});
 }
 function invigTplBlob(){
+  if(invigPaceVal()===3)return invigTplThreeWeekBlob();
   const plan=invigFinalPlan(),ds=typeof invigRoundDates==="function"?invigRoundDates():[];
   const ledgerN=typeof invigWeekLedger==="function"?invigWeekLedger().reduce((a,r)=>Math.max(a,Number(r.round)||0),0):0;
   const N=Math.max(1,Math.min(8,ledgerN||plan.rounds.length));
@@ -13701,6 +13707,46 @@ function invigSubjSplit(txt){
 }
 function invigPaceVal(){return (typeof invigPace==="function")?invigPace():2;}
 function invigWeekCount(pace){return Math.min(3,Math.max(1,Number(pace)||2));}
+/* ===== v247 二周/三周真实模板网格：一列＝一个周段，一行＝一个时段 =====
+   一周一轮完全保留 v245/v246 原模板与弹窗；二周＝3 段×2 周段、三周＝2 段×3 周段，
+   默认科目与时段取自用户两张真实模板（见 _预览_周练科目时间_按节奏.html）。
+   覆盖存放 meta.invigPaceGrid[pace].over[round]＝{cols,times,cells}，留空＝模板默认。 */
+const INVIG_PACE_TPL={
+  2:{times:["18:40-19:40","19:50-20:50","21:00-22:00"],
+     cells:[["语文:18:40-19:40","外语:18:40-19:40"],
+            ["物理/历史:19:50-20:50","化学/政治:19:50-20:50"],
+            ["数学:21:00-22:00","生物/地理:21:00-22:00"]]},
+  3:{times:["19:00-20:30","20:40-21:40"],
+     cells:[["语文:19:00-20:30","数学:19:00-20:30","外语:19:00-20:30"],
+            ["物理/历史:20:40-21:40","化学/政治:20:40-21:40","生物/地理:20:40-21:40"]]}
+};
+function invigPaceTpl(pace){
+  const t=INVIG_PACE_TPL[pace]||INVIG_PACE_TPL[2];
+  return {times:t.times.slice(),cells:t.cells.map(r=>r.slice())};
+}
+function invigWeekColLabels(pace,round){
+  const ds=typeof invigRoundDates==="function"?invigRoundDates():[];
+  const cN=["一","二","三"],dates=(ds[round-1]||[]);
+  return Array.from({length:invigWeekCount(pace)},(_,i)=>"第"+cN[i]+"周"+((dates&&dates[i])?" "+dates[i]:""));
+}
+function invigPaceGrid(pace,round){
+  const t=invigPaceTpl(pace),cols=invigWeekColLabels(pace,round);
+  const g={cols,times:t.times,cells:t.cells.map(r=>r.slice(0,cols.length))};
+  const all=metaGet("invigPaceGrid",null);
+  const o=(all&&all[pace]&&all[pace].over&&all[pace].over[round])||null;
+  if(!o)return g;
+  if(Array.isArray(o.cols)&&o.cols.length)g.cols=o.cols.slice();
+  if(Array.isArray(o.times)&&o.times.length)g.times=o.times.slice();
+  if(Array.isArray(o.cells))g.cells=g.times.map((_,j)=>g.cols.map((__,k)=>{
+    const v=(o.cells[j]&&o.cells[j][k])||"";
+    return String(v).trim()?String(v).trim():"";
+  }));
+  return g;
+}
+function invigPaceGridDefault(pace,round){
+  const t=invigPaceTpl(pace),cols=invigWeekColLabels(pace,round);
+  return {cols,times:t.times,cells:t.cells.map(r=>r.slice(0,cols.length))};
+}
 /* 第 (j 行, k 栏) 格归属本轮第几周：三周按行、两周按栏、一周全在第 1 周 */
 function invigCellWeek(pace,j,k){
   if(pace===3)return j+1;
@@ -13750,18 +13796,13 @@ function invigSubjTimes(round){
   }
   return out;
 }
-/* 打印/导出用：按节奏给科目格加周次标识，不改变 3×2 模板版式 */
+/* 打印/导出用：一周一轮沿用原 3×2 模板；二/三周走 v247「周段×时段」网格（列＝周，无需前缀） */
 function invigSubjWithWeek(round){
-  const g=invigSubjTimes(round).map(r=>r.slice()),pace=invigPaceVal();
-  if(pace===2&&g[0]){
-    if(g[0][0])g[0][0]="第1周·"+g[0][0];
-    if(g[0][1])g[0][1]="第2周·"+g[0][1];
-  }else if(pace===3){
-    g.forEach((r,j)=>{if(r[0]&&j<3)r[0]="第"+(j+1)+"周·"+r[0];});
-  }
-  return g;
+  const pace=invigPaceVal();
+  if(pace>1)return invigPaceGrid(pace,round).cells.map(r=>r.slice());
+  return invigSubjTimes(round).map(r=>r.slice());
 }
-ACTIONS.invigSubjTimesModal=()=>{
+function invigSubjTimesModalOneWeek(){
   const ds=typeof invigRoundDates==="function"?invigRoundDates():[];
   const CN=["一","二","三","四","五","六","七","八"];
   const N=Math.min(Math.max(ds.length,1),20);
@@ -13877,6 +13918,73 @@ ACTIONS.invigSubjTimesModal=()=>{
     await saveMeta("invigSubjTimes",arr);
     toast("考试时间与第 "+r+" 轮第 "+curW+" 周科目已保存，打印与导出即生效");closeModal();renderKeep();
   };
+}
+/* v247 二周/三周统一弹窗：周段（列）×时段（行）双向可增删，与最终模板逐格同构 */
+function invigSubjTimesModalGrid(){
+  const ds=typeof invigRoundDates==="function"?invigRoundDates():[];
+  const CN=["一","二","三","四","五","六","七","八"];
+  const N=Math.min(Math.max(ds.length,1),20),pace=invigPaceVal();
+  let curR=Math.min(N,6),g=invigPaceGrid(pace,curR);
+  const box=()=>document.getElementById("ivtGridBox");
+  const cnt=()=>{const el=document.getElementById("ivtCnt");if(el)el.textContent="周段 "+g.cols.length+" 列 · 时段 "+g.times.length+" 行";};
+  const read=()=>({
+    cols:[...document.querySelectorAll("input.ivcol")].map(x=>x.value),
+    times:[...document.querySelectorAll("input.ivtime")].map(x=>x.value),
+    cells:[...document.querySelectorAll("input.ivtime")].map((_,j)=>
+      g.cols.map((__,k)=>{const el=document.querySelector(`input.ivt[data-j="${j}"][data-k="${k}"]`);return el?el.value:"";}))
+  });
+  const draw=()=>{
+    const el=box();if(!el)return;
+    const head=g.cols.map((c,k)=>`<th style="border:1px solid var(--line);background:#f8fafc;padding:5px"><input class="ivcol" data-k="${k}" value="${escA(c||"")}" placeholder="第${k+1}周" style="width:100%;border:none;background:transparent;text-align:center;font-size:12px;outline:none"></th>`).join("");
+    const body=g.times.map((t,j)=>`<tr><td style="border:1px solid var(--line);padding:3px 5px;width:130px"><input class="ivtime" data-j="${j}" value="${escA(t||"")}" placeholder="如 18:40-19:40" style="width:100%;border:none;background:transparent;text-align:center;font-size:12px;outline:none"></td>
+      ${g.cols.map((_,k)=>`<td style="border:1px solid var(--line);padding:2px 4px"><input class="ivt" data-j="${j}" data-k="${k}" value="${escA((g.cells[j]&&g.cells[j][k])||"")}" placeholder="科目:时段（留空＝模板默认）" style="width:100%;border:none;background:transparent;font-size:12.5px;outline:none"></td>`).join("")}
+      <td style="border:1px solid var(--line);padding:2px 4px;width:44px"><button class="btn sm ivtDelRow" data-j="${j}"${g.times.length<=1?" disabled":""} title="删除该时段">删</button></td></tr>`).join("");
+    el.innerHTML=`<table style="width:100%;border-collapse:collapse;table-layout:fixed;font-size:12.5px"><thead><tr><th style="border:1px solid var(--line);background:#f8fafc;padding:5px;width:130px">时间段</th>${head}<th style="border:1px solid var(--line);background:#f8fafc;width:44px"></th></tr></thead><tbody>${body}</tbody></table>`;
+    el.querySelectorAll("input.ivcol,input.ivtime").forEach(x=>x.onchange=()=>{g=read();cnt();draw();});
+    el.querySelectorAll(".ivtDelRow").forEach(b=>b.onclick=()=>{
+      if(g.times.length<=1)return;g=read();const j=Number(b.dataset.j)||0;
+      g.times.splice(j,1);g.cells.splice(j,1);cnt();draw();
+    });
+  };
+  const desc=["","","二周一轮：2 周段 × 每周 3 科","三周一轮：3 周段 × 每周 2 科"][pace];
+  let body=`<div class="notice blue"><b>当前节奏：${desc}</b>。一列＝一个周段，一行＝一个时段，<b>周段与时段都可增删</b>；格子留空＝沿用模板默认。改动作用于「🖨 打印本轮总表」及「📥 导出周练值守表」，最终模板版式不变；封存学期随届归档。</div>
+    <div class="frow" style="gap:8px;margin-bottom:8px">
+      <span style="min-width:56px;font-size:12.5px">选择轮次</span>
+      <select id="ivtRound" style="min-width:130px">${Array.from({length:N},(_,i)=>`<option value="${i+1}"${i+1===curR?" selected":""}>第${CN[i]||i+1}轮</option>`).join("")}</select>
+      <span style="min-width:56px;font-size:12.5px;margin-left:8px">周段数</span>
+      <button class="btn sm" id="ivtAddCol">＋ 增加周段</button><button class="btn sm" id="ivtDelCol"${g.cols.length<=1?" disabled":""}>删除末周段</button>
+      <span style="min-width:56px;font-size:12.5px;margin-left:8px">时段数</span>
+      <button class="btn sm" id="ivtAddRow">＋ 增加时段</button><button class="btn sm" id="ivtDelRow"${g.times.length<=1?" disabled":""}>删除末时段</button>
+    </div>
+    <div style="font-size:11.5px;color:var(--muted-foreground);margin:-2px 0 6px" id="ivtCnt"></div><div id="ivtGridBox"></div>`;
+  openModal("科目考试时间设置",body,
+    `<button class="btn" data-act="closeModal">取消</button><button class="btn" id="ivtReset">↺ 恢复全部默认</button><button class="btn primary" id="ivtSave">💾 保存</button>`);
+  cnt();draw();
+  $("#ivtRound").onchange=()=>{g=invigPaceGrid(pace,Number($("#ivtRound").value)||curR);cnt();draw();};
+  $("#ivtAddCol").onclick=()=>{g=read();g.cols.push("新增第"+(g.cols.length+1)+"周");g.cells.forEach(r=>r.push(""));cnt();draw();};
+  $("#ivtDelCol").onclick=()=>{if(g.cols.length<=1)return;g=read();g.cols.pop();g.cells.forEach(r=>r.pop());cnt();draw();};
+  $("#ivtAddRow").onclick=()=>{g=read();g.times.push("");g.cells.push(g.cols.map(()=>""));cnt();draw();};
+  $("#ivtDelRow").onclick=()=>{if(g.times.length<=1)return;g=read();g.times.pop();g.cells.pop();cnt();draw();};
+  $("#ivtReset").onclick=async()=>{
+    const all=metaGet("invigPaceGrid",null)||{};
+    if(all[pace]){delete all[pace];await saveMeta("invigPaceGrid",all);}
+    toast("已恢复全部默认（按当前节奏的模板周段与时段）");closeModal();renderKeep();
+  };
+  $("#ivtSave").onclick=async()=>{
+    const cur=read(),def=invigPaceGridDefault(pace,curR);
+    const norm={cols:cur.cols.map((v,k)=>String(v||"").trim()||(def.cols[k]||"")),
+      times:cur.times.map((v,j)=>String(v||"").trim()||(def.times[j]||"")),
+      cells:cur.cells.map((row,j)=>row.map((v,k)=>String(v||"").trim()||(def.cells[j]&&def.cells[j][k])||""))};
+    const all=metaGet("invigPaceGrid",null)||{};all[pace]=all[pace]||{over:{}};all[pace].over=all[pace].over||{};
+    if(JSON.stringify(norm)===JSON.stringify(def))delete all[pace].over[curR];
+    else all[pace].over[curR]=norm;
+    await saveMeta("invigPaceGrid",all);
+    toast("第 "+curR+" 轮周段与时段已保存，打印与导出即生效");closeModal();renderKeep();
+  };
+}
+ACTIONS.invigSubjTimesModal=()=>{
+  if(invigPaceVal()>1)return invigSubjTimesModalGrid();
+  return invigSubjTimesModalOneWeek();
 };
 /* v245 导出 Sheet2：改为「监考次数一表清」（inlineStr，不依赖 sharedStrings） */
 function invigStatSheetXml(){
@@ -13904,6 +14012,69 @@ function invigStatSheetXml(){
     '<col min="1" max="1" width="6"/><col min="2" max="2" width="12"/><col min="3" max="3" width="12"/><col min="4" max="4" width="6"/>'+
     '<col min="5" max="7" width="11"/><col min="8" max="8" width="8"/><col min="9" max="9" width="62"/></cols>'+
     '<sheetData>'+body+'</sheetData></worksheet>';
+}
+/* ===== v247 三周一轮 Excel：三周段（每块 6 列＝3 组「班级｜值守教师」）=====
+   沿用原模板的样式索引、页面设置与大标题；Sheet1 用 inlineStr 直接重建每轮块为
+   「标题 + 2 段 × 3 周段科目 + 3 组 21 班名单」，横向 A4 版式与一周/二周一致。 */
+function invigTplThreeWeekSheetXml(plan,ds,N){
+  const dec=new TextDecoder(),L="ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+  const tpl=dec.decode(invigB64Bytes(INVIG_TPL_B64["xl/worksheets/sheet1.xml"]));
+  const p0=tpl.indexOf("<sheetData>"),p1=tpl.indexOf("</sheetData>");
+  let head=tpl.slice(0,p0),tail=tpl.slice(p1);
+  const cols="<cols>"+Array.from({length:24},(_,i)=>
+    '<col min="'+(i+1)+'" max="'+(i+1)+'" width="'+(i%2?13.875:7.93333333333333)+'" style="32" customWidth="1"/>').join("")+"</cols>";
+  head=head.replace(/<cols>[\s\S]*?<\/cols>/,cols);
+  const sstRaw=dec.decode(invigB64Bytes(INVIG_TPL_B64["xl/sharedStrings.xml"]));
+  const sst=[...sstRaw.matchAll(/<si>([\s\S]*?)<\/si>/g)].map(m=>m[1].replace(/<[^>]+>/g,""));
+  const cell=(ref,txt,s)=>txt?`<c r="${ref}" s="${s}" t="inlineStr"><is><t xml:space="preserve">${invigXmlEsc(txt)}</t></is></c>`:`<c r="${ref}" s="${s}"/>`;
+  const CN=["一","二","三","四","五","六","七","八"],merges=[];
+  let body="";
+  const row=(rn,cs,attrs)=>{body+=`<row r="${rn}"${attrs}>`+cs.join("")+"</row>";};
+  const top=[cell("A1",sst[0]||"高2025级周练值守安排表",39)];
+  for(let i=2;i<=24;i++)top.push(cell(L[i-1]+"1","",40));
+  row(1,top,' s="29" customFormat="1" ht="39" customHeight="1" spans="1:24"');
+  for(let k=1;k<=N;k++){
+    const c0=L.indexOf(["A","G","M","S"][(k-1)%4]),r1=k<=4?2:28,hdRow=r1+4,dataStart=r1+5;
+    const g=invigPaceGrid(3,k),nW=Math.min(3,g.cols.length);
+    const title=(k<=4?"周练第":"第")+CN[k-1]+"轮  "+(typeof invigDateLabel==="function"&&ds[k-1]?invigDateLabel(ds[k-1]):"");
+    let cs=[cell(L[c0]+r1,title,44)];
+    for(let q=1;q<6;q++)cs.push(cell(L[c0+q]+r1,"",41));
+    row(r1,cs,' s="30" customFormat="1" ht="15" customHeight="1" spans="1:24"');
+    for(let j=0;j<Math.min(2,g.times.length);j++){
+      cs=[];
+      for(let q=0;q<3;q++){
+        const cA=L[c0+q*2],cB=L[c0+q*2+1],txt=q<nW?((g.cells[j]&&g.cells[j][q])||""):"";
+        cs.push(cell(cA+(r1+1+j),txt,50),cell(cB+(r1+1+j),"",51));
+        if(txt)merges.push(cA+(r1+1+j)+":"+cB+(r1+1+j));
+      }
+      row(r1+1+j,cs,' ht="15" customHeight="1" spans="1:24"');
+    }
+    cs=[];
+    for(let q=0;q<3;q++)cs.push(cell(L[c0+q*2]+hdRow,"班级",67),cell(L[c0+q*2+1]+hdRow,"值守教师",68));
+    row(hdRow,cs,' ht="15" customHeight="1" spans="1:24"');
+    const pr=(plan.rounds[k-1]&&plan.rounds[k-1].rows)||[];
+    for(let i=0;i<21;i++){
+      const r=pr[i],cls=(r&&r.cls!=null?String(r.cls):String(i+1))+"班",t=(r&&r.teacher)||"";
+      cs=[];
+      for(let q=0;q<3;q++)cs.push(cell(L[c0+q*2]+(dataStart+i),cls,67),cell(L[c0+q*2+1]+(dataStart+i),t,68));
+      row(dataStart+i,cs,' ht="15" customHeight="1" spans="1:24"');
+    }
+  }
+  const mc=merges.length?`<mergeCells count="${merges.length}">`+merges.map(r=>'<mergeCell ref="'+r+'"/>').join("")+"</mergeCells>":"";
+  tail=tail.replace(/<mergeCells[\s\S]*?<\/mergeCells>/,mc);
+  return head+"<sheetData>"+body+"</sheetData>"+tail;
+}
+function invigTplThreeWeekBlob(){
+  const plan=invigFinalPlan(),ds=typeof invigRoundDates==="function"?invigRoundDates():[];
+  const ledgerN=typeof invigWeekLedger==="function"?invigWeekLedger().reduce((a,r)=>Math.max(a,Number(r.round)||0),0):0;
+  const N=Math.max(1,Math.min(8,ledgerN||plan.rounds.length));
+  const dec=new TextDecoder(),enc=new TextEncoder();
+  const wbXml=dec.decode(invigB64Bytes(INVIG_TPL_B64["xl/workbook.xml"]))
+    .replace(/<sheet name="Sheet2"/,'<sheet name="监考次数一表清"');
+  const rep={"xl/worksheets/sheet1.xml":enc.encode(invigTplThreeWeekSheetXml(plan,ds,N)),
+    "xl/workbook.xml":enc.encode(wbXml),"xl/worksheets/sheet2.xml":enc.encode(invigStatSheetXml())};
+  const files=Object.keys(INVIG_TPL_B64).map(name=>({name,data:rep[name]||invigB64Bytes(INVIG_TPL_B64[name])}));
+  return invigZipStore(files);
 }
 
 /* ================= v219 统一监考台账统计与期末一表清 =================
