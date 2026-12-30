@@ -50,7 +50,7 @@ input,select,textarea{font-family:inherit;font-size:14px;color:var(--text)}
 @keyframes domhint{0%,100%{box-shadow:none}30%,70%{box-shadow:0 0 0 3px #F59E0B}}
 .domhint{animation:domhint .5s ease-in-out 3}
 #nav .navbar{max-width:1200px;margin:0 auto;padding:0 10px;display:flex;align-items:center;gap:8px}
-#navInner{display:flex;gap:2px;overflow-x:auto;-webkit-overflow-scrolling:touch;scrollbar-width:none;min-width:0;flex:1}
+#navInner{display:flex;gap:6px;overflow-x:auto;-webkit-overflow-scrolling:touch;scrollbar-width:none;min-width:0;flex:1}
 /* v239 顶栏常驻按钮：首页（左）+ 设置齿轮（右）——不受六域导航影响，任何页面一键直达
    配色对齐导航条底色 #FAF6ED（浅米色），不是蓝底白字 */
 .navbtn{flex:0 0 auto;padding:5px 11px;border-radius:8px;border:1px solid #E7E1D2;background:#F5F1E4;color:var(--text2);font-size:13px;font-family:inherit;cursor:pointer;white-space:nowrap;line-height:1.4}
@@ -58,10 +58,7 @@ input,select,textarea{font-family:inherit;font-size:14px;color:var(--text)}
 .navbtn:active{transform:translateY(1px)}
 .navbtn-set{padding:5px 10px;font-size:14px}
 .navbtn.active{background:var(--primary);border-color:var(--primary);color:#fff;font-weight:600}
-/* v238 内容域导航：域行（蓝条内）+ 条目行（正文顶部） */
-#nav .tab.domtab{font-weight:600;letter-spacing:.02em}
-#nav .tab.domtab .dnmiss{display:inline-block;margin-left:4px;padding:0 5px;border-radius:99px;background:rgba(255,255,255,.2);font-size:11px;font-weight:400;line-height:16px;vertical-align:1px}
-#nav .tab.domtab.active .dnmiss{background:rgba(18,61,130,.16)}
+/* v238 内容域导航：域行（蓝条内）+ 条目行（正文顶部）；域块样式见下方 v249 统一米色块 */
 #domItems{max-width:1200px;margin:0 auto;padding:0 10px;display:flex;flex-wrap:wrap;gap:4px;align-items:center;min-height:0}
 #domItems:not(:empty){padding-top:10px;padding-bottom:10px}
 .domitem{padding:4px 12px;border-radius:8px;background:transparent;border:1px solid transparent;color:var(--text2);cursor:pointer;font-size:13px;white-space:nowrap;user-select:none}
@@ -87,6 +84,12 @@ input,select,textarea{font-family:inherit;font-size:14px;color:var(--text)}
 #nav .tab .icon{margin-right:5px}
 /* v140b：去掉 active 下划线（用户反馈蓝条与米白条不搭），当前页用品牌色加粗文字区分 */
 #nav .tab.active{color:var(--primary);border-bottom-color:transparent;font-weight:700}
+/* v249：六域导航块统一「首页」按钮同款米色背景＋浅描边；当前域蓝字加粗，吸顶胶囊行不变 */
+#nav .tab.domtab{padding:5px 14px;border:1px solid #E7E1D2;border-radius:8px;background:#F5F1E4;color:var(--text2);font-size:13.5px;font-weight:400;letter-spacing:.02em}
+#nav .tab.domtab:hover{background:#EDE7D8;border-color:#D9D2BF;color:var(--primary)}
+#nav .tab.domtab.active{border:1px solid #E7E1D2;background:#F5F1E4;color:var(--primary);font-weight:700}
+#nav .tab.domtab .dnmiss{display:inline-block;margin-left:4px;padding:0 5px;border-radius:99px;background:rgba(18,61,130,.12);color:#123D82;font-size:11px;font-weight:400;line-height:16px;vertical-align:1px}
+#nav .tab.domtab.active .dnmiss{background:rgba(37,99,235,.16)}
 /* ===== 主区 ===== */
 #main{max-width:1200px;margin:0 auto;padding:16px 16px 60px}
 .card{background:var(--card);border-radius:var(--radius);box-shadow:var(--shadow);padding:18px;margin-bottom:16px}
@@ -479,7 +482,7 @@ break;case"<bookViews":;case"<bookViews>":;case"</bookViews>":break;case"<workbo
 window.ensurePptx=()=>new Promise((res,rej)=>{if(window.PptxGenJS)return res();const s=document.createElement("script");s.src="pptxgen.bundle.js";s.onload=()=>window.PptxGenJS?res():rej(new Error("组件异常"));s.onerror=()=>rej(new Error("未找到 pptxgen.bundle.js（PPT 组件需与页面同目录）"));document.head.appendChild(s);});</script>
 <script>
 "use strict";
-window.APP_VERSION="v248";
+window.APP_VERSION="v249";
 "use strict";
 /* ================= 工具 ================= */
 /* 版本号：由 build.py 注入 window.APP_VERSION，显示在顶栏标题下方 */
