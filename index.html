@@ -479,7 +479,7 @@ break;case"<bookViews":;case"<bookViews>":;case"</bookViews>":break;case"<workbo
 window.ensurePptx=()=>new Promise((res,rej)=>{if(window.PptxGenJS)return res();const s=document.createElement("script");s.src="pptxgen.bundle.js";s.onload=()=>window.PptxGenJS?res():rej(new Error("组件异常"));s.onerror=()=>rej(new Error("未找到 pptxgen.bundle.js（PPT 组件需与页面同目录）"));document.head.appendChild(s);});</script>
 <script>
 "use strict";
-window.APP_VERSION="v247";
+window.APP_VERSION="v248";
 "use strict";
 /* ================= 工具 ================= */
 /* 版本号：由 build.py 注入 window.APP_VERSION，显示在顶栏标题下方 */
@@ -12308,6 +12308,8 @@ const TPROF_SEED=[["裴蕊","女","18981654987","130282198305172024","1983-05-17
      不持久化，换教师或重开自动隐藏，打印与访客视图均不带出
    - v212：主档 status 长期身份（在职/已离职，秦仕武内置已离职）；请假状态由请假·代课总览按起止日期派生，
      姓名按教师侧名字归一比对（杜欣荣→杜欣容 / 李燕→李艳 / 张徳民→张德民）
+   - v248：status 扩为「在职 / 离年级 / 已离职」；「离年级」在「设置→学期→开启下学期」的开学确认中批量标记，
+     记 leftTerm（生效学期），默认不列名册、保留档案与历史监考/教学表现；若下学期重新出现在教师任课表则自动复归在职
    - 离线版不注入本模块（教师姓名隐私扫描）
 */
 const TPROF_KEY="teacherProfiles";
@@ -12326,8 +12328,20 @@ function tprofRows(){
 }
 function tprofIsCustom(){return !!(Array.isArray(metaGet(TPROF_KEY))&&metaGet(TPROF_KEY).length);}
 function tprofKeyOf(t){return String(t.idcard||"").trim().toLowerCase()||("N:"+String(t.name||""));}
-function tprofStatus(t){return String(t.status||TPROF_QUIT_SEED[t.name]||"在职");}
+function tprofInTeachers(t){
+  const n=teacherNormName(t&&t.name);
+  if(!n)return false;
+  return (State.data.teachers||[]).some(r=>teacherNormName(r&&r.teacher)===n);
+}
+function tprofStatus(t){
+  const s=String((t&&t.status)||TPROF_QUIT_SEED[(t&&t.name)||""]||"在职");
+  /* v248 复归口径：离年级教师若重新出现在任课表，自动恢复在职，无需手改主档 */
+  if(s==="离年级"&&tprofInTeachers(t))return "在职";
+  return s;
+}
 function tprofIsQuit(t){return tprofStatus(t)==="已离职";}
+function tprofIsLeft(t){return tprofStatus(t)==="离年级";}
+function tprofIsInactive(t){return tprofIsQuit(t)||tprofIsLeft(t);}
 function tprofRecentIds(){try{return JSON.parse(localStorage.getItem(TPROF_RECENT)||"[]")||[];}catch(e){return[];}}
 function tprofRemember(id){
   if(!id)return;
@@ -12364,7 +12378,7 @@ function tprofLink(t){
   const mine=allRecs.filter(r=>teacherNormName(r.absent)===name||teacherNormName(r.sub)===name);
   const leaves=mine.filter(r=>r.src==="leave"),subs=mine.filter(r=>r.src==="sub");
   const leaveNow=typeof wlRecRange==="function"?mine.filter(r=>teacherNormName(r.absent)===name&&wlRecRange(r).status==="进行中"):[];
-  return{t,wl,tc,cls,headCls,subjs,leaves,subs,records:mine,leaveNow,status:tprofStatus(t),quit:tprofIsQuit(t),
+  return{t,wl,tc,cls,headCls,subjs,leaves,subs,records:mine,leaveNow,status:tprofStatus(t),quit:tprofIsQuit(t),left:tprofIsLeft(t),
     cert:String(t.cert||""),office:String(t.office||""),
     week:wl?(workloadEval(wl[5])+workloadEval(wl[6])):null,
     expr:wl?String(wl[7]||""):"",key:(wl&&typeof workloadKeyText==="function")?workloadKeyText(wl):String(wl?wl[8]||"":""),
@@ -12376,7 +12390,7 @@ function tprofMatched(){
   const subj=String(State.tprofSubj||"");
   const showQuit=!!State.tprofShowQuit;
   return rows.filter(t=>{
-    if(!showQuit&&tprofIsQuit(t))return false;
+    if(!showQuit&&tprofIsInactive(t))return false;
     if(q&&!String(t.name||"").toLowerCase().includes(q)&&!String(t.subj||"").toLowerCase().includes(q)&&!String(t.office||"").toLowerCase().includes(q))return false;
     if(subj&&tprofNormSubj(t.subj)!==subj&&!(tprofLink(t).subjs||[]).some(s=>tprofNormSubj(s)===subj))return false;
     return true;
@@ -12454,7 +12468,7 @@ function tprofPerfHtml(t,link){
     });
   });
   if(!out.length){
-    const hint=link.quit?"已离职，无本场教学数据":(link.leaveNow.length?"请假期间无本人授课记录":"暂无可按「教师对比」口径实算的教学表现（需有考试与该科任课对照）");
+    const hint=link.quit?"已离职，无本场教学数据":link.left?("离年级"+(link.t.leftTerm?"（"+link.t.leftTerm+"）":"")+"，无本场教学数据"):(link.leaveNow.length?"请假期间无本人授课记录":"暂无可按「教师对比」口径实算的教学表现（需有考试与该科任课对照）");
     return `<div class="empty" style="padding:12px"><div class="big">📄</div>${esc(hint)}</div>`;
   }
   const metric=TPROF_PERF_METRICS[State.tprofPerfMetric]?State.tprofPerfMetric:"avg";
@@ -12523,7 +12537,9 @@ function tprofCard(t){
   const leaveNow=link.leaveNow||[];
   const leaveTag=leaveNow.length?tprofTag((leaveNow[0].type||leaveNow[0].reason||"请假")+"中 · 至 "+
     (wlRecRange(leaveNow[0]).end||leaveNow[0].end||leaveNow[0].time||""),"amber"):"";
-  const tags=[tprofTag(link.quit?"已离职":"在职",link.quit?"gray":"green"),
+  const statusTxt=link.quit?"已离职":link.left?("离年级"+(t.leftTerm?" · "+t.leftTerm:"")):"在职";
+  const statusCls=link.quit?"gray":link.left?"amber":"green";
+  const tags=[tprofTag(statusTxt,statusCls),
     leaveTag,headTxt?tprofTag(headTxt,"blue"):"",link.key?tprofTag("重点班任课","amber"):"",
     link.duty?tprofTag(link.duty,"blue"):"",link.cross?tprofTag("跨年级·"+link.cross,"amber"):""].filter(Boolean).join(" ");
   /* v224 班级「· 重点」角标读「班级标注」配置：该班是重点班且该科在组合内才标（如历史方向 15、16 班的物理不标） */
@@ -12586,9 +12602,10 @@ function tprofileView(){
   const auto=(!State.tprofSel&&matched.length===1)?matched[0]:sel;
   const recent=tprofRecentIds().map(id=>rows.find(t=>tprofKeyOf(t)===id)).filter(Boolean).filter(t=>!auto||tprofKeyOf(t)!==tprofKeyOf(auto));
   const chips=matched;
-  const quitN=rows.filter(tprofIsQuit).length;
+  const quitN=rows.filter(tprofIsInactive).length;
+  const leftN=rows.filter(tprofIsLeft).length;
   const chipLabel=q?(subj||"全部学科")+"匹配 · "+chips.length+" 人：" :(subj?subj+"名单 · "+chips.length+" 人：" :"教师名单 · "+chips.length+" 人：");
-  return `<div class="card"><h3>👩‍🏫 教师档案<span class="sub">输姓名调阅 · 主档 ${rows.length} 人${quitN?"（已离职 "+quitN+"）":""}</span><span class="spacer"></span>
+  return `<div class="card"><h3>👩‍🏫 教师档案<span class="sub">输姓名调阅 · 主档 ${rows.length} 人${quitN?"（离年级 "+leftN+" · 已离职 "+(quitN-leftN)+"）":""}</span><span class="spacer"></span>
     <select class="searchbox" id="tprofSubj" style="max-width:120px"><option value="">全部学科</option>${tprofSubjList().map(s=>`<option value="${escA(s)}"${subj===s?" selected":""}>${escA(s)}</option>`).join("")}</select>
     <button class="btn sm primary" data-act="wlLeaveAdd">＋ 登记请假/代课</button>
     <button class="btn sm" data-act="wlLedgerGo">📋 请假·代课总览</button>
@@ -12596,9 +12613,9 @@ function tprofileView(){
     ${tprofIsCustom()?`<button class="btn sm" data-act="tprofReset">↩ 恢复内置基线</button>`:""}
     <a href="javascript:void(0)" data-go="set" data-sub="upload" style="font-size:12px;color:var(--blue)">📥 批量导入入口 →</a>
     <a href="javascript:void(0)" data-go="bzr" data-sub="profile" style="font-size:12px;color:var(--blue)" title="切换到学生档案查阅">🎓 查学生档案 →</a></h3>
-    <div class="notice blue" style="margin:8px 0">主档来自《高2025级教务信息表》（89 人），按身份证并集补资格证学科、办公室与班主任；任教班级取「教师任课」实时对照，周课时与重点班/行政职务/缺代课取「课时统计」；在假状态由「请假·代课总览」按起止日期自动派生，<b>已离职教师默认不列名册</b>（可勾选显示）。</div>
+    <div class="notice blue" style="margin:8px 0">主档来自《高2025级教务信息表》（89 人），按身份证并集补资格证学科、办公室与班主任；任教班级取「教师任课」实时对照，周课时与重点班/行政职务/缺代课取「课时统计」；在假状态由「请假·代课总览」按起止日期自动派生，<b>离年级与已离职教师默认不列名册</b>（可勾选显示，历史档案与监考记录保留；离年级教师下学期重新有课时自动恢复在职）。</div>
     <div style="display:flex;gap:8px;margin-bottom:10px;align-items:center"><input id="tprofQ" placeholder="输入教师姓名 / 学科 / 办公室" value="${escA(q)}" style="max-width:280px">
-    <label style="font-size:12.5px;cursor:pointer;user-select:none;white-space:nowrap"><input type="checkbox" id="tprofShowQuit"${State.tprofShowQuit?" checked":""}> 显示已离职</label>
+    <label style="font-size:12.5px;cursor:pointer;user-select:none;white-space:nowrap"><input type="checkbox" id="tprofShowQuit"${State.tprofShowQuit?" checked":""}> 显示离年级 / 已离职</label>
     ${(q||State.tprofSel||subj)?`<button class="btn sm" data-act="tprofClear" title="清空搜索与选中">✕ 清空</button>`:""}
     <span class="muted" style="align-self:center">${q?chips.length+" 人匹配":""}</span></div>
     ${recent.length?tprofChipRow("🕘 最近查看：",recent,auto&&tprofKeyOf(auto),true):""}
@@ -12676,16 +12693,20 @@ ACTIONS.tprofPrint=()=>{
 function tprofEditModal(t){
   const isNew=!t;
   const o=t||{name:"",sex:"",tel:"",idcard:"",birth:"",subj:"",cls:"",note:"",cert:"",office:"",headCls:"",status:"在职"};
-  const fld=[["name","姓名",1],["status","在职状态（在职 / 已离职）",0],["sex","性别",0],["tel","联系电话",0],["idcard","身份证号码",0],["birth","出生年月（YYYY-MM-DD）",0],["subj","任教科目",0],["cls","任课班级（如 01、16）",0],["cert","教师资格证学科/学段",0],["office","办公室位置",0],["headCls","班主任班级",0],["note","备注",0]];
+  const fld=[["name","姓名",1],["status","在职状态",0],["sex","性别",0],["tel","联系电话",0],["idcard","身份证号码",0],["birth","出生年月（YYYY-MM-DD）",0],["subj","任教科目",0],["cls","任课班级（如 01、16）",0],["cert","教师资格证学科/学段",0],["office","办公室位置",0],["headCls","班主任班级",0],["note","备注",0]];
+  const st=tprofStatus(o);
   openModal((isNew?"新增":"编辑")+"教师档案",
-    `<div class="frow">${fld.map(([k,label,req])=>`<div class="field"><label>${esc(label)}</label><input id="tpf_${k}" value="${escA(o[k]||(k==="status"?"在职":""))}"${req?" required":""}></div>`).join("")}</div>
-     <div class="notice" style="margin-top:8px">身份证是教师唯一标识；<b>已离职</b>是长期身份，标后默认不列名册但保留档案可查；<b>请假</b>请在「请假·代课总览」登记，不写主档。改名请同步核对「教师任课」与「课时统计」，本面板只改主档。</div>`,
+    `<div class="frow">${fld.map(([k,label,req])=>k==="status"
+      ?`<div class="field"><label>${esc(label)}</label><select id="tpf_status"><option value="在职"${st==="在职"?" selected":""}>在职</option><option value="离年级"${st==="离年级"?" selected":""}>离年级</option><option value="已离职"${st==="已离职"?" selected":""}>已离职</option></select></div>`
+      :`<div class="field"><label>${esc(label)}</label><input id="tpf_${k}" value="${escA(o[k]||"")}"${req?" required":""}></div>`).join("")}</div>
+     <div class="notice" style="margin-top:8px">身份证是教师唯一标识；<b>离年级</b>指开学确认不再在本年级任教（生效学期 ${esc(termNow())}），默认不列名册但保留档案与历史监考，下学期重新出现在「教师任课」表会自动恢复在职；<b>已离职</b>是长期身份。<b>请假</b>请在「请假·代课总览」登记，不写主档。改名请同步核对「教师任课」与「课时统计」，本面板只改主档。</div>`,
     `<button class="btn" data-act="closeModal">取消</button><button class="btn primary" id="tpfSave">保存</button>`);
   const btn=document.getElementById("tpfSave");
   if(btn)btn.onclick=async()=>{
-    const rec=Object.assign({},o);let bad="";
+    const rec=Object.assign({},o);
     fld.forEach(([k])=>{const el=document.getElementById("tpf_"+k);if(el)rec[k]=el.value.trim();});
     if(!rec.name){toast("请填姓名");return;}
+    if(rec.status==="离年级")rec.leftTerm=o.leftTerm||termNow();else delete rec.leftTerm;
     const rows=tprofRows().slice(),idx=rows.findIndex(x=>tprofKeyOf(x)===tprofKeyOf(o));
     if(idx>=0)rows[idx]=rec;else rows.push(rec);
     await saveMeta(TPROF_KEY,rows);
@@ -14707,7 +14728,9 @@ function examExportDocx(d){
 
 /* ================= v221 学期管理与封存归档 =================
    测试期口径：学期标签 + 默认收束视角 + 期末封存（云端私仓只读快照）+ 解封补录；
-   课时与监考数据允许覆盖重来，不做多学期分槽。 */
+   课时与监考数据允许覆盖重来，不做多学期分槽。
+   v248：开学确认——「开启下学期」时弹出离年级教师确认，标记 status=离年级 + leftTerm，
+         并随 settings.termRosters 留存每学期任课名单供下次自动预筛；下学期重新有课自动复归在职。 */
 const TERM_DEF="2026年秋高2025级";
 function termNow(){return String((settings().term||TERM_DEF)).trim()||TERM_DEF;}
 function termOf(r){return (r&&r.term)?String(r.term):termNow();}
@@ -14741,7 +14764,7 @@ function termView(){
     <div class="muted" style="font-size:12px;line-height:1.8">
       · <b>封存本学期</b>：导出定稿 Excel（监考一表清＋课时统计）＋ 自动写私仓只读快照「${esc(file)}」并拉回校验。<br>
       · <b>解封补录</b>：封存后发现漏记，解封后补录并留痕，补完可重新封存。<br>
-      · <b>开启下学期</b>：设置新学期名（如 2027年春高2025级），清空测试期监考台账与课时等可覆盖数据重新排；上学期定稿已在私仓，不会丢失。
+      · <b>开启下学期</b>：设置新学期名（如 2027年春高2025级）→ <b>开学确认离年级教师</b>（勾选不再在本年级任教的老师，默认不列名册、保留档案与历史记录；下学期重新有课自动恢复在职）→ 清空测试期监考台账与课时等可覆盖数据重新排；上学期定稿已在私仓，不会丢失。
     </div>
   </div>`;
 }
@@ -14778,6 +14801,7 @@ ACTIONS.termSealDo=async()=>{
   const okW=termWritable();if(!okW)return;
   toast("正在封存：导出定稿并写云端归档…",8000);
   if(typeof ACTIONS.invigExportFinal==="function")ACTIONS.invigExportFinal();
+  await termSaveRoster();
   const a=await termArchive();
   if(!a.ok)return toast("归档失败："+(a.err||"未知错误")+"（未标记封存，可重试）");
   const s=Object.assign({},settings().termSealed||{});s[termNow()]=true;
@@ -14791,18 +14815,102 @@ ACTIONS.termUnsealDo=async()=>{
   await saveMeta("settings",Object.assign({},settings(),{termSealed:s}));
   render();toast("已解封，可补录；请注明补记内容");
 };
-ACTIONS.termSwitchDo=async()=>{
-  const name=(prompt("输入新学期名称（如：2027年春高2025级）：",termNow().replace(/^(\d{4})年秋/,"$1年春").replace(/^(\d{4})年春/,($0,y)=>(Number(y)+1)+"年秋"))||"").trim();
-  if(!name)return toast("已取消");
-  if(!termSealed()&&!confirm("当前学期「"+termNow()+"」尚未封存归档。切换将清空测试期监考台账与课时数据重新排，建议先封存。仍要继续吗？"))return;
-  if(!confirm("确认开启「"+name+"」？将清空当前测试期监考台账与课时等可覆盖数据（上学期定稿已在私仓归档）。"))return;
-  const clears=["invigilate"];
-  for(const s of clears)await DB.clear(s);
+/* 记录当前学期任课教师名单（供下学期开学自动预筛离年级候选） */
+function termCurTeacherNames(){
+  return [...new Set((State.data.teachers||[]).map(t=>teacherNormName(t&&t.teacher)).filter(Boolean))];
+}
+async function termSaveRoster(){
+  const s=settings(),rosters=Object.assign({},s.termRosters||{});
+  /* 已有封存名单时不覆盖：开学时当前任课表可能已替换成新学期名单，上学期名单才是预筛依据 */
+  if(rosters[termNow()]&&rosters[termNow()].length)return;
+  rosters[termNow()]=termCurTeacherNames();
+  await saveMeta("settings",Object.assign({},s,{termRosters:rosters}));
+}
+/* 开学确认：列出上学期有任教的在职教师，勾出不再在本年级者 */
+function termLeaveCandidates(){
+  const s=settings(),prev=(s.termRosters||{})[termNow()]||[];
+  const cur=new Set(termCurTeacherNames());
+  const rows=(typeof tprofRows==="function"?tprofRows():[]).filter(t=>!tprofIsQuit(t));
+  const byName={};rows.forEach(t=>{const n=teacherNormName(t.name);if(n&&!byName[n])byName[n]=t;});
+  const names=[...new Set([...prev,...cur])].filter(n=>byName[n]);
+  return names.map(n=>({name:n,t:byName[n],inCur:cur.has(n),inPrev:prev.length?prev.includes(n):true,
+    pre:((prev.length&&prev.includes(n)&&!cur.has(n))||byName[n].status==="离年级")}));
+}
+function termLeaveListHtml(list,q){
+  const f=list.filter(x=>!q||String(x.name).includes(q));
+  if(!f.length)return `<div class="muted" style="padding:10px 0">无匹配教师</div>`;
+  return f.map((x,i)=>{
+    const t=x.t,subj=String(t.subj||t.cert||"—"),cls=String(t.cls||"—");
+    return `<label style="display:flex;align-items:center;gap:8px;padding:5px 8px;border-bottom:1px solid var(--line);cursor:pointer">
+      <input type="checkbox" class="tslChk" data-name="${escA(x.name)}"${x.pre?" checked":""}>
+      <b style="min-width:72px">${esc(x.name)}</b>
+      <span class="muted" style="font-size:12px">${esc(subj)} · 班级 ${esc(cls)}</span>
+      <span class="tag" style="font-size:11px;padding:1px 7px;border-radius:999px;background:${x.inCur?"#f0fdf4;color:#15803d":"#fffbeb;color:#b45309"}">${x.inCur?"仍在任课表":"当前已无课"}</span>
+    </label>`;
+  }).join("");
+}
+function termSwitchLeaveModal(name){
+  const list=termLeaveCandidates(),preN=list.filter(x=>x.pre).length;
+  const body=`<div class="notice blue">开学确认：以下为上学期在本年级有任教的教师。请勾选<b>本学期不再在本年级任教</b>的老师（已按「上学期名单 − 当前任课表」预筛 ${preN} 人，可手动调整）。标记后默认不列名册、不进监考池与课时统计，<b>档案及上学期监考/教学表现原样保留</b>；若下学期重新出现在「教师任课」表将自动恢复在职。</div>
+    <div class="frow" style="gap:8px;margin:10px 0 6px">
+      <input id="tsLeaveQ" placeholder="搜姓名" style="max-width:200px">
+      <button class="btn sm" id="tsLeaveAll">全选</button><button class="btn sm" id="tsLeaveNone">全不选</button>
+      <span class="muted" id="tsLeaveCnt" style="align-self:center"></span>
+    </div>
+    <div id="tsLeaveBox" style="max-height:320px;overflow:auto;border:1px solid var(--line);border-radius:8px">${termLeaveListHtml(list,"")}</div>`;
+  openModal("开学确认 · 离年级教师（→ "+name+"）",body,
+    `<button class="btn" data-act="closeModal">取消</button><button class="btn primary" id="tsLeaveOk">✅ 确认并开启新学期</button>`);
+  const cnt=()=>{const n=document.querySelectorAll("#tsLeaveBox input.tslChk:checked").length;
+    const el=document.getElementById("tsLeaveCnt");if(el)el.textContent="已勾 "+n+" 人 / 候选 "+list.length+" 人";};
+  const paint=()=>{const box=document.getElementById("tsLeaveBox");if(box)box.innerHTML=termLeaveListHtml(list,String((document.getElementById("tsLeaveQ")||{}).value||"").trim());cnt();};
+  const q=document.getElementById("tsLeaveQ");if(q)q.oninput=paint;
+  const all=document.getElementById("tsLeaveAll"),none=document.getElementById("tsLeaveNone");
+  if(all)all.onclick=()=>{list.forEach(x=>x.pre=true);paint();};
+  if(none)none.onclick=()=>{list.forEach(x=>x.pre=false);paint();};
+  const box=document.getElementById("tsLeaveBox");
+  if(box)box.onchange=e=>{if(e.target&&e.target.classList.contains("tslChk")){
+    const x=list.find(y=>y.name===e.target.dataset.name);if(x)x.pre=e.target.checked;cnt();}};
+  cnt();
+  const ok=document.getElementById("tsLeaveOk");
+  if(ok)ok.onclick=async()=>{
+    const left=[...document.querySelectorAll("#tsLeaveBox input.tslChk:checked")].map(x=>x.dataset.name).filter(Boolean);
+    await termSwitchFinal(name,left);
+  };
+}
+ACTIONS.termSwitchLeaveToggle=(name,el)=>{
+  const x=termLeaveCandidates().find(y=>y.name===name);
+  if(x)x.pre=!!(el&&el.checked);
+};
+async function termSwitchFinal(name,left){
+  const set=new Set((left||[]).map(n=>teacherNormName(n)).filter(Boolean));
+  await termSaveRoster();
+  /* 离年级：主档标 status + leftTerm，并从当前任课表移除（否则复归口径会视为仍在职） */
+  if(set.size&&typeof tprofRows==="function"){
+    const rows=tprofRows().slice();
+    let ch=false;
+    rows.forEach(t=>{
+      const n=teacherNormName(t.name);
+      if(set.has(n)){t.status="离年级";t.leftTerm=name;ch=true;}
+    });
+    if(ch)await saveMeta(typeof TPROF_KEY!=="undefined"?TPROF_KEY:"teacherProfiles",rows);
+    const del=(State.data.teachers||[]).filter(t=>set.has(teacherNormName(t.teacher)));
+    for(const r of del)await delRec("teachers",r.id);
+  }
+  for(const s of ["invigilate"])await DB.clear(s);
   State.data.invigilate=[];
   for(const k of ["workloadRows","workloadLeaves","workloadSubs","workloadManual"])await saveMeta(k,null);
   await saveMeta("settings",Object.assign({},settings(),{term:name,termSealed:{}}));
   State.invigRound=1;State.invigStatFrom="";State.invigStatTo="";State.invigStatKind="";
-  render();toast("已开启新学期："+name+"（测试期数据已清空，可重新排定）");
+  State.tprofSel="";
+  closeModal();render();
+  toast("已开启新学期："+name+(set.size?"（离年级 "+set.size+" 人，档案与历史记录已保留）":"（测试期数据已清空，可重新排定）"));
+}
+ACTIONS.termSwitchDo=()=>{
+  const name=(prompt("输入新学期名称（如：2027年春高2025级）：",termNow().replace(/^(\d{4})年秋/,"$1年春").replace(/^(\d{4})年春/,($0,y)=>(Number(y)+1)+"年秋"))||"").trim();
+  if(!name)return toast("已取消");
+  if(!termSealed()&&!confirm("当前学期「"+termNow()+"」尚未封存归档。切换将清空测试期监考台账与课时数据重新排，建议先封存。仍要继续吗？"))return;
+  if(!confirm("确认开启「"+name+"」？下一步将先做开学确认：勾选不再在本年级任教的教师，再清空测试期监考台账与课时等可覆盖数据。"))return;
+  termSwitchLeaveModal(name);
 };
 
 /* ================= v235 统计看板（方案A·数据统计组首屏） =================
